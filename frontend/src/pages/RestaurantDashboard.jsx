@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
+import QRCode from 'qrcode';
 import { apiUrl, BASENAME } from '../base';
 import { clearPosAuth, getPosAuth, posFetch } from '../posAuth';
 
@@ -99,8 +100,8 @@ export default function RestaurantDashboard() {
     }, 'Table updated successfully.');
   };
   const printTableQr = (table) => {
-    const url = qrUrl(table.qr_token);
-    const qrImage = qrImageUrl(table.qr_token, 500);
+    const qrImage = tableQrImages[table.id];
+    if (!qrImage) { showToast('QR is still generating. Try again in a moment.', 'error'); return; }
     const html = `<!doctype html><html><head><title>Table ${table.table_number} QR</title><style>
       @page { size: 60mm 60mm; margin: 3mm; }
       body { margin:0; font-family:Arial,sans-serif; text-align:center; color:#111; }
@@ -108,7 +109,7 @@ export default function RestaurantDashboard() {
       h1 { margin:0 0 2mm; font-size:16pt; }
       img { width:38mm; height:38mm; }
       .hint { margin-top:1mm; font-size:8pt; }
-    </style></head><body><div class="sticker"><h1>Table ${table.table_number}</h1><img src="${qrImage}"><div class="hint">Scan to order</div></div><script>window.onload=()=>window.print();</script></body></html>`;
+    </style></head><body><div class="sticker"><h1>Table ${table.table_number}</h1><img src="${qrImage}"><div class="hint">Scan to order</div></div><script>window.onload=()=>{const img=document.querySelector('img');if(img.complete)window.print();else img.onload=()=>window.print();};</script></body></html>`;
     const win = window.open('', '_blank', 'width=520,height=620');
     if (win) {
       win.document.write(html);
@@ -164,8 +165,22 @@ export default function RestaurantDashboard() {
     const prefix = base.replace(/\/$/, '');
     return `${prefix}/t/${encodeURIComponent(token)}`;
   };
-  const qrImageUrl = (token, size = 400) =>
-    `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&ecc=M&margin=16&format=png&data=${encodeURIComponent(qrUrl(token))}`;
+  const [tableQrImages, setTableQrImages] = useState({});
+  useEffect(() => {
+    let active = true;
+    Promise.all(tables.map(async (table) => [
+      table.id,
+      await QRCode.toDataURL(qrUrl(table.qr_token), {
+        width: 480,
+        margin: 4,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#000000', light: '#ffffff' },
+      }),
+    ])).then((entries) => {
+      if (active) setTableQrImages(Object.fromEntries(entries));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [tables]);
   const printOrder = (order) => {
     const html = `<html><head><title>Order ${order.order_no}</title><style>@page{margin:8mm}body{font-family:sans-serif;width:72mm}h2{margin:0}.line{border-top:1px dashed #000;margin:8px 0}td{padding:3px}</style></head><body><h2>Table ${order.table_number}</h2><div>Order ${order.order_no}</div><div>${new Date(order.created_at).toLocaleString()}</div><div class="line"></div><table width="100%">${order.items.map(i => `<tr><td>${i.qty} x ${i.name}</td><td align="right">${yen(i.line_total)}</td></tr>`).join('')}</table><div class="line"></div><b>Total ${yen(order.subtotal)}</b>${order.customer_note ? `<p>Note: ${order.customer_note}</p>` : ''}<script>print();</script></body></html>`;
     const win = window.open('', '_blank', 'width=420,height=700');
@@ -284,7 +299,9 @@ export default function RestaurantDashboard() {
             {tables.map((table) => (
               <article key={table.id} className="rounded-2xl bg-white p-4 text-slate-900">
                 <div className="text-lg font-black">Table {table.table_number}</div>
-                <img className="mx-auto mt-3 h-44 w-44" alt={`QR for table ${table.table_number}`} src={qrImageUrl(table.qr_token, 400)} />
+                {tableQrImages[table.id]
+                  ? <img className="mx-auto mt-3 h-44 w-44" alt={`QR for table ${table.table_number}`} src={tableQrImages[table.id]} />
+                  : <div className="mx-auto mt-3 grid h-44 w-44 place-items-center rounded-lg bg-slate-100 text-xs text-slate-400">Generating QR...</div>}
                 <div className="mt-2 break-all text-[10px] text-slate-500">{qrUrl(table.qr_token)}</div>
                 <div className="mt-2 text-center text-[10px] font-bold text-slate-500">📷 Scan with phone Camera — no QR app needed</div>
                 <div className="mt-3 flex gap-2">
