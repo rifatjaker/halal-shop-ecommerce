@@ -222,7 +222,9 @@ export default function RestaurantDashboard() {
             ].map((card) => (
               <div key={card.label} className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${card.cls} p-4 shadow-xl shadow-black/20`}>
                 <div className="absolute -right-4 -top-5 text-7xl opacity-10">{card.icon}</div>
-                <div className="text-2xl">{card.icon}</div>
+                <div className="grid h-11 w-11 place-items-center rounded-xl border border-white/30 bg-white/20 text-3xl shadow-sm backdrop-blur">
+                  {card.icon}
+                </div>
                 <div className="mt-2 text-[10px] font-black uppercase tracking-[.18em] text-white/75">{card.label}</div>
                 <div className="mt-1 text-2xl font-black tabular-nums text-white">{card.value}</div>
               </div>
@@ -233,7 +235,12 @@ export default function RestaurantDashboard() {
             {STATUSES.filter((s) => s !== 'checked_out').map((status) => (
               <section key={status} className="min-h-64 rounded-2xl border border-white/10 bg-slate-950/70 p-3 shadow-xl shadow-black/20 backdrop-blur">
                 <h2 className="mb-3 flex items-center justify-between text-xs font-black uppercase tracking-[.16em] text-orange-300">
-                  <span>{status}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="grid h-8 w-8 place-items-center rounded-lg border border-orange-300/20 bg-orange-500/15 text-lg">
+                      {status === 'new' ? '🆕' : status === 'preparing' ? '👨‍🍳' : status === 'ready' ? '✅' : '🍽️'}
+                    </span>
+                    {status}
+                  </span>
                   <span className="rounded-full bg-orange-500/20 px-2 py-1 text-white">{activeOrders.filter(o => o.status === status).length}</span>
                 </h2>
                 <div className="space-y-3">
