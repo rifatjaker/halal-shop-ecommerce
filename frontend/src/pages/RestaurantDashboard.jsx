@@ -121,7 +121,13 @@ export default function RestaurantDashboard() {
           <div className="text-xl font-black tracking-tight">Nagoya Restaurant <span className="text-orange-400">Command Center</span></div>
           <div className="text-[11px] text-slate-400">{auth.name} · {auth.role}</div>
         </div>
-        <button onClick={() => nav('/pos/dashboard')} className="ml-auto rounded-xl border border-orange-300/30 bg-white/5 px-3 py-2 text-xs font-bold transition hover:bg-white/10">← POS dashboard</button>
+        <button
+          onClick={() => nav('/pos/dashboard')}
+          className="ml-auto min-w-fit rounded-xl border border-sky-300/40 bg-sky-500/20 px-4 py-2 text-sm font-black text-white shadow-sm transition hover:bg-sky-500"
+          title="Open POS dashboard"
+        >
+          ← POS Dashboard
+        </button>
         <button
           onClick={() => { clearPosAuth(); nav('/pos/login'); }}
           className="rounded-xl border border-red-400/30 bg-red-500/15 px-3 py-2 text-xs font-black text-red-200 transition hover:bg-red-500 hover:text-white"
@@ -244,6 +250,19 @@ export default function RestaurantDashboard() {
           </div>
         </div>
       )}
+      <footer className="mt-8 border-t border-orange-300/15 bg-slate-950/70 px-4 py-5 text-slate-400">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
+          <div>
+            <div className="text-sm font-black text-white">Nagoya Cravings Restaurant</div>
+            <div className="text-[11px]">Restaurant operations · Kitchen · Tables · Sales</div>
+          </div>
+          <div className="text-[11px]">
+            Logged in: <span className="font-bold text-orange-300">{auth.name}</span>
+            <span className="mx-2 text-slate-600">•</span>
+            © {new Date().getFullYear()} Nagoya Cravings
+          </div>
+        </div>
+      </footer>
     </main>
   );
 }
