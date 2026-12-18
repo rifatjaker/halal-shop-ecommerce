@@ -77,6 +77,9 @@ export default function RestaurantMenu() {
       </header>
 
       <div className="mx-auto max-w-3xl p-4">
+        <div className="mb-4 rounded-2xl border border-orange-200 bg-orange-50 p-3 text-xs font-bold text-orange-900">
+          📷 Open your phone Camera and point it at the table QR. Tap the link when it appears; no QR app is required.
+        </div>
         {error && <div className="mb-3 rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
         {success && <div className="mb-3 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700">{success}</div>}
 

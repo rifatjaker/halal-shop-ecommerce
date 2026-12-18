@@ -161,7 +161,8 @@ export default function RestaurantDashboard() {
   const availableMenu = useMemo(() => menu.filter((item) => item.is_available).length, [menu]);
   const qrUrl = (token) => {
     const base = window.location.origin + (BASENAME || '');
-    return `${base}/restaurant/table/${encodeURIComponent(token)}`;
+    const prefix = base.replace(/\/$/, '');
+    return `${prefix}/restaurant/table/${encodeURIComponent(token)}`;
   };
   const printOrder = (order) => {
     const html = `<html><head><title>Order ${order.order_no}</title><style>@page{margin:8mm}body{font-family:sans-serif;width:72mm}h2{margin:0}.line{border-top:1px dashed #000;margin:8px 0}td{padding:3px}</style></head><body><h2>Table ${order.table_number}</h2><div>Order ${order.order_no}</div><div>${new Date(order.created_at).toLocaleString()}</div><div class="line"></div><table width="100%">${order.items.map(i => `<tr><td>${i.qty} x ${i.name}</td><td align="right">${yen(i.line_total)}</td></tr>`).join('')}</table><div class="line"></div><b>Total ${yen(order.subtotal)}</b>${order.customer_note ? `<p>Note: ${order.customer_note}</p>` : ''}<script>print();</script></body></html>`;
@@ -276,6 +277,7 @@ export default function RestaurantDashboard() {
                 <div className="text-lg font-black">Table {table.table_number}</div>
                 <img className="mx-auto mt-3 h-44 w-44" alt={`QR for table ${table.table_number}`} src={`https://api.qrserver.com/v1/create-qr-code/?size=176x176&data=${encodeURIComponent(qrUrl(table.qr_token))}`} />
                 <div className="mt-2 break-all text-[10px] text-slate-500">{qrUrl(table.qr_token)}</div>
+                <div className="mt-2 text-center text-[10px] font-bold text-slate-500">📷 Scan with phone Camera — no QR app needed</div>
                 <div className="mt-3 flex gap-2">
                   <button onClick={() => editTable(table)} className="rounded-lg bg-sky-100 px-3 py-2 text-xs font-black text-sky-700">Edit</button>
                   <button onClick={() => printTableQr(table)} className="rounded-lg bg-emerald-100 px-3 py-2 text-xs font-black text-emerald-700">Print QR</button>
