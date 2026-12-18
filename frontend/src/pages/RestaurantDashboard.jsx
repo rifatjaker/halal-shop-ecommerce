@@ -137,7 +137,7 @@ export default function RestaurantDashboard() {
   };
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,_rgba(249,115,22,.18),_transparent_35%),linear-gradient(135deg,#09090b,#17130f)] text-white">
+    <main className="bg-[radial-gradient(circle_at_top_left,_rgba(249,115,22,.18),_transparent_35%),linear-gradient(135deg,#09090b,#17130f)] text-white">
       <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-orange-300/15 bg-slate-950/85 px-4 py-3 backdrop-blur">
         <div>
           <div className="text-xl font-black tracking-tight">Nagoya Restaurant <span className="text-orange-400">Command Center</span></div>
@@ -330,7 +330,7 @@ export default function RestaurantDashboard() {
           </div>
         </div>
       )}
-      <footer className="mt-8 border-t border-orange-300/15 bg-slate-950/70 px-4 py-5 text-slate-400">
+      <footer className="border-t border-orange-300/15 bg-slate-950/70 px-4 py-5 text-slate-400">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
           <div>
             <div className="text-sm font-black text-white">Nagoya Cravings Restaurant</div>

@@ -487,7 +487,7 @@ export default function POS() {
             className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 transition hover:border-red-400/50 hover:bg-slate-700 hover:text-red-300"
             title="End POS session (separate from the EC admin login)"
           >
-            Logout
+            ⏻ <span className="ml-1">Logout</span>
           </button>
         </div>
       </header>
