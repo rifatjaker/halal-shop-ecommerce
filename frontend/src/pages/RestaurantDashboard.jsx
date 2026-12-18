@@ -14,6 +14,7 @@ export default function RestaurantDashboard() {
   const [menu, setMenu] = useState([]);
   const [tab, setTab] = useState('orders');
   const [error, setError] = useState('');
+  const [toast, setToast] = useState(null);
   const [tableNumber, setTableNumber] = useState('');
   const [menuForm, setMenuForm] = useState({ name: '', nameJp: '', description: '', price: '', category: '', isAvailable: true });
   const [editingMenuId, setEditingMenuId] = useState(null);
@@ -39,17 +40,28 @@ export default function RestaurantDashboard() {
   }, [nav]);
 
   useEffect(() => { if (auth) load(); }, [auth, load]);
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timeout = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(timeout);
+  }, [toast]);
+
+  const showToast = (message, type = 'success') => setToast({ message, type });
 
   if (!auth) return <Navigate to="/pos/login" replace />;
 
-  const action = async (url, options = {}) => {
+  const action = async (url, options = {}, successMessage = '') => {
     try {
       const res = await posFetch(url, options);
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Request failed');
       await load();
+      if (successMessage) showToast(successMessage);
+      return true;
     } catch (e) {
       setError(e.message);
+      showToast(e.message || 'Request failed', 'error');
+      return false;
     }
   };
 
@@ -61,19 +73,30 @@ export default function RestaurantDashboard() {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paymentMethod: 'cash' }),
   });
 
-  const createTable = () => action('/api/restaurant/tables', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tableNumber: tableNumber.trim() }),
-  }).then(() => setTableNumber(''));
+  const createTable = async () => {
+    if (!tableNumber.trim()) {
+      showToast('Please enter a table number.', 'error');
+      return;
+    }
+    const ok = await action('/api/restaurant/tables', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tableNumber: tableNumber.trim() }),
+    }, 'Table added successfully.');
+    if (ok) setTableNumber('');
+  };
 
-  const deleteTable = (id) => action(`/api/restaurant/tables/${id}`, { method: 'DELETE' });
+  const deleteTable = (id) => action(`/api/restaurant/tables/${id}`, { method: 'DELETE' }, 'Table deleted successfully.');
   const editTable = (table) => {
     const number = window.prompt('Table number', table.table_number);
-    if (number === null || !number.trim()) return;
+    if (number === null) return;
+    if (!number.trim()) {
+      showToast('Table number cannot be empty.', 'error');
+      return;
+    }
     action(`/api/restaurant/tables/${table.id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tableNumber: number.trim() }),
-    });
+    }, 'Table updated successfully.');
   };
   const printTableQr = (table) => {
     const url = qrUrl(table.qr_token);
@@ -93,16 +116,26 @@ export default function RestaurantDashboard() {
     }
   };
 
-  const createMenu = () => action(editingMenuId ? `/api/restaurant/menu/manage/${editingMenuId}` : '/api/restaurant/menu/manage', {
-    method: editingMenuId ? 'PATCH' : 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...menuForm, price: Number(menuForm.price), isAvailable: menuForm.isAvailable ? 1 : 0 }),
-  }).then(() => {
+  const createMenu = async () => {
+    if (!menuForm.name.trim()) {
+      showToast('Please enter a menu item name.', 'error');
+      return;
+    }
+    if (menuForm.price === '' || Number.isNaN(Number(menuForm.price)) || Number(menuForm.price) < 0) {
+      showToast('Please enter a valid menu price.', 'error');
+      return;
+    }
+    const ok = await action(editingMenuId ? `/api/restaurant/menu/manage/${editingMenuId}` : '/api/restaurant/menu/manage', {
+      method: editingMenuId ? 'PATCH' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...menuForm, price: Number(menuForm.price), isAvailable: menuForm.isAvailable ? 1 : 0 }),
+    }, editingMenuId ? 'Menu item updated successfully.' : 'Menu item added successfully.');
+    if (!ok) return;
     setEditingMenuId(null);
     setMenuForm({ name: '', nameJp: '', description: '', price: '', category: '', isAvailable: true });
-  });
+  };
 
-  const deleteMenu = (id) => action(`/api/restaurant/menu/manage/${id}`, { method: 'DELETE' });
+  const deleteMenu = (id) => action(`/api/restaurant/menu/manage/${id}`, { method: 'DELETE' }, 'Menu item deleted successfully.');
   const editMenu = (item) => {
     setEditingMenuId(item.id);
     setMenuForm({
@@ -161,11 +194,20 @@ export default function RestaurantDashboard() {
 
       <nav className="flex gap-2 border-b border-white/10 px-4 py-3">
         {['orders', ...(manager ? ['tables', 'menu'] : [])].map((name) => (
-          <button key={name} onClick={() => setTab(name)} className={`rounded-xl px-5 py-2.5 text-xs font-black capitalize transition ${tab === name ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-lg shadow-orange-950/40' : 'bg-white/10 text-slate-300 hover:bg-white/15'}`}>{name}</button>
+          <button key={name} onClick={() => setTab(name)} className={`flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black capitalize transition ${tab === name ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-lg shadow-orange-950/40' : 'bg-white/10 text-slate-300 hover:bg-white/15'}`}>
+            <span aria-hidden>{name === 'orders' ? '📋' : name === 'tables' ? '🪑' : '🍽️'}</span>
+            {name}
+          </button>
         ))}
       </nav>
 
       {error && <div className="mx-4 mt-4 rounded-xl bg-red-500/20 p-3 text-sm font-bold text-red-200">{error}</div>}
+      {toast && (
+        <div className={`fixed right-4 top-24 z-[80] flex min-w-72 items-center gap-3 rounded-xl border px-4 py-3 text-sm font-black shadow-2xl ${toast.type === 'error' ? 'border-red-300 bg-red-50 text-red-700' : 'border-emerald-300 bg-emerald-50 text-emerald-700'}`}>
+          <span className="text-xl">{toast.type === 'error' ? '⚠️' : '✅'}</span>
+          <span>{toast.message}</span>
+        </div>
+      )}
 
       {tab === 'orders' && (
         <div className="p-4">
