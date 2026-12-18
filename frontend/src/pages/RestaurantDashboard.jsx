@@ -457,6 +457,7 @@ export default function RestaurantDashboard() {
                         });
                         const data = await res.json();
                         if (!res.ok) throw new Error(data.message || 'Checkout failed');
+                        printTableBill(counterBill);
                         setCounterBill(null);
                         await load();
                         showToast(`Table ${counterBill.table.table_number} checked out (${method}).`, 'success');
