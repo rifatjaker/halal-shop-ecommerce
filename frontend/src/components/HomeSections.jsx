@@ -23,7 +23,7 @@ export function HalalQuote() {
               </span>
             ))}
           </div>
-          <div className="hq-source">— Halal Mart Quality Promise</div>
+          <div className="hq-source">— Nagoya Cravings Quality Promise</div>
         </div>
       </div>
     </section>

@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import ProductCard from '../components/ProductCard';
 import { SkeletonGrid } from '../components/Skeletons';
 import { useMockApi } from '../hooks/useMockApi';
+import { img } from '../data/mockData';
 import {
   HalalQuote,
   BestSales,
@@ -26,7 +27,7 @@ export default function Home() {
       {/* Hero */}
       <section className="hero">
         <div className="hero-text">
-          <span className="hero-eyebrow">🌙 HALAL FOOD · JAPAN</span>
+          <span className="hero-eyebrow">🌙 HALAL RESTAURANT & MART</span>
           <h1>100% Halal.<br />100% Authentic.</h1>
           <p>
             Halal certified meat, masala, rice, snacks and Ramadan specials —
@@ -45,18 +46,18 @@ export default function Home() {
 
         <div className="hero-visual">
           <div className="hero-main-img">
-            <img src="/categories/meat-fish.webp" alt="Fresh halal meat and fish" />
+            <img src={img('/categories/meat-fish.webp')} alt="Fresh halal meat and fish" />
           </div>
           <div className="hero-chip hc-1">
-            <img src="/products/tipo-cream-egg-cookies-220g.webp" alt="" />
+            <img src={img('/products/tipo-cream-egg-cookies-220g.webp')} alt="" />
             <div><strong>Tipo Cookies</strong><span>¥450</span></div>
           </div>
           <div className="hero-chip hc-2">
-            <img src="/products/chicken-leg-whole-big-size-2kg.webp" alt="" />
+            <img src={img('/products/chicken-leg-whole-big-size-2kg.webp')} alt="" />
             <div><strong>Halal Chicken</strong><span>¥1,480</span></div>
           </div>
           <div className="hero-chip hc-3">
-            <img src="/products/lal-shak-250gm.webp" alt="" />
+            <img src={img('/products/lal-shak-250gm.webp')} alt="" />
             <div><strong>Fresh Lal Shak</strong><span>¥390</span></div>
           </div>
           <div className="hero-badge">
@@ -81,7 +82,7 @@ export default function Home() {
           >
             <div className="tile-img">
               <img
-                src={c.image}
+                src={img(c.image)}
                 alt={c.name}
                 loading="lazy"
                 style={{ objectPosition: c.pos }}

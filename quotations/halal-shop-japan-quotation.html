@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Price Quotation — Halal Mart Ecommerce + Mobile App (Japan)</title>
+<style>
+  :root {
+    --brand: #0e9f6e;
+    --brand-dark: #067a54;
+    --ink: #1f2937;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --soft: #f8fafc;
+    --accent: #fef3c7;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    color: var(--ink);
+    background: #eef2f7;
+    font-family: "Segoe UI", "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    font-size: 13px;
+    line-height: 1.55;
+  }
+
+  .page {
+    background: #ffffff;
+    max-width: 820px;
+    margin: 24px auto;
+    padding: 36px 44px 32px;
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.08);
+    border-radius: 6px;
+  }
+
+  /* ---------- Header ---------- */
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 3px solid var(--brand);
+    padding-bottom: 14px;
+    margin-bottom: 20px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand .logo {
+    width: 46px; height: 46px;
+    background: var(--brand);
+    color: #fff;
+    border-radius: 12px;
+    display: grid; place-items: center;
+    font-size: 22px;
+    font-weight: 700;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 18px;
+    color: var(--brand-dark);
+    letter-spacing: 0.5px;
+  }
+  .brand small { color: var(--muted); font-size: 11.5px; }
+  .doc-meta { text-align: right; font-size: 11.5px; color: var(--muted); }
+  .doc-meta b { color: var(--ink); }
+
+  /* ---------- Doc Title ---------- */
+  h2.doc-title {
+    text-align: center;
+    margin: 4px 0 4px;
+    font-size: 22px;
+    color: var(--ink);
+    letter-spacing: 1px;
+  }
+  .doc-sub {
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    margin-bottom: 22px;
+  }
+
+  /* ---------- Meta Grid ---------- */
+  .meta {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    margin-bottom: 22px;
+    overflow: hidden;
+    font-size: 11.5px;
+  }
+  .meta div {
+    padding: 10px 12px;
+    border-right: 1px solid var(--line);
+    background: var(--soft);
+  }
+  .meta div:last-child { border-right: 0; }
+  .meta label {
+    display: block;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    font-size: 10px;
+    margin-bottom: 2px;
+  }
+  .meta b { color: var(--ink); }
+
+  /* ---------- Headings ---------- */
+  h3.section {
+    margin: 22px 0 8px;
+    padding: 6px 10px;
+    background: var(--brand);
+    color: #fff;
+    font-size: 13px;
+    border-radius: 4px;
+    letter-spacing: 0.4px;
+  }
+  h3.section .num {
+    display: inline-block;
+    background: rgba(255,255,255,0.25);
+    color: #fff;
+    padding: 1px 8px;
+    border-radius: 10px;
+    margin-right: 8px;
+    font-size: 11px;
+  }
+  h4.subsection {
+    margin: 14px 0 6px;
+    font-size: 13px;
+    color: var(--brand-dark);
+    border-left: 3px solid var(--brand);
+    padding-left: 8px;
+  }
+
+  /* ---------- Tables ---------- */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 14px;
+    font-size: 12px;
+  }
+  th {
+    background: #f1f5f9;
+    text-align: left;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    color: #334155;
+    font-weight: 600;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  td {
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    vertical-align: top;
+  }
+  td.no { text-align: center; width: 36px; color: var(--muted); }
+
+  /* ---------- Lists ---------- */
+  ul.check, ul.cross, ul.flat {
+    padding-left: 18px;
+    margin: 6px 0;
+  }
+  ul.check li::marker { color: var(--brand); }
+  ul.cross li::marker { color: #dc2626; }
+  ul.flat li { margin-bottom: 4px; }
+
+  .twocol {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  /* ---------- Total box ---------- */
+  .total-box {
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%);
+    color: #fff;
+    padding: 24px;
+    text-align: center;
+    border-radius: 10px;
+    margin: 26px 0 18px;
+    box-shadow: 0 4px 12px rgba(6, 122, 84, 0.25);
+  }
+  .total-box .label {
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    opacity: 0.85;
+    margin-bottom: 6px;
+  }
+  .total-box .amount {
+    font-size: 36px;
+    font-weight: 700;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    letter-spacing: 1px;
+  }
+  .total-box .words {
+    font-size: 11.5px;
+    opacity: 0.85;
+    margin-top: 4px;
+    font-style: italic;
+  }
+
+  /* ---------- Terms / Footer ---------- */
+  .terms {
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 12px 16px;
+    font-size: 12px;
+    margin-top: 8px;
+  }
+  .signature {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    margin-top: 40px;
+    font-size: 11.5px;
+  }
+  .signature .box { padding-top: 20px; border-top: 1px dashed var(--line); }
+  .signature .box b { color: var(--brand-dark); }
+
+  footer.stamp {
+    text-align: center;
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 22px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+
+  .pill {
+    display: inline-block;
+    background: var(--accent);
+    color: #92400e;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 10.5px;
+    font-weight: 600;
+    margin-left: 6px;
+  }
+
+  .small-note {
+    background: #fff7ed;
+    border-left: 4px solid #f59e0b;
+    padding: 8px 12px;
+    font-size: 11.5px;
+    color: #78350f;
+    margin: 10px 0;
+    border-radius: 4px;
+  }
+
+  /* ---------- Print ---------- */
+  @media print {
+    body { background: #fff; }
+    .page {
+      box-shadow: none;
+      margin: 0;
+      max-width: 100%;
+      padding: 18mm 16mm;
+      border-radius: 0;
+    }
+    .no-print { display: none; }
+    h3.section { background: var(--brand) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .total-box { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    @page { size: A4; margin: 0; }
+  }
+
+  .no-print {
+    text-align: center;
+    margin: 16px auto 0;
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+  .no-print button {
+    background: var(--brand);
+    color: #fff;
+    border: none;
+    padding: 8px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    margin: 0 6px;
+  }
+  .no-print button.outline { background: #fff; color: var(--brand); border: 1px solid var(--brand); }
+</style>
+</head>
+<body>
+
+<div class="page">
+
+  <!-- ===== HEADER ===== -->
+  <div class="topbar">
+    <div class="brand">
+      <div class="logo">H</div>
+      <div>
+        <h1>A2 Technologies BD</h1>
+        <small>Web · Mobile · Ecommerce Solutions</small>
+      </div>
+    </div>
+    <div class="doc-meta">
+      <b>Quotation #</b> HM-JP-2026-001<br />
+      <b>Date:</b> 26 November 2026<br />
+      <b>Valid Until:</b> 03 December 2026
+    </div>
+  </div>
+
+  <h2 class="doc-title">PRICE QUOTATION</h2>
+  <div class="doc-sub">Halal Mart — Full Ecommerce + Android / iOS Mobile App (Japan Market)</div>
+
+  <!-- ===== Document Meta ===== -->
+  <div class="meta">
+    <div><label>Prepared For</label><b>Halal Mart — Japan</b></div>
+    <div><label>Project Type</label><b>Web + Mobile</b></div>
+    <div><label>Market</label><b>🇯🇵 Japan</b></div>
+    <div><label>Currency</label><b>BDT (৳)</b></div>
+  </div>
+
+  <!-- ===== Project Overview ===== -->
+  <h3 class="section"><span class="num">01</span>Project Overview</h3>
+  <p>
+    A complete halal grocery ecommerce platform for the Japan market — including a
+    customer-facing web store, native-feel Android &amp; iOS mobile applications (built
+    on a single Flutter / Dart codebase), a web-based admin dashboard, and integration
+    with Japan-friendly payment gateways (Stripe, PayPay, LINE Pay, Konbini, Bank
+    Transfer, Cash on Delivery). The platform supports multi-language (JP / EN),
+    Japanese Yen pricing, refrigerated-box shipping flow, and Japan timezone / holiday
+    awareness.
+  </p>
+
+  <!-- ===== Scope of Work ===== -->
+  <h3 class="section"><span class="num">02</span>Scope of Work</h3>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:36px;">#</th>
+        <th>Module</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="no">1</td>
+        <td><b>Ecommerce Website</b></td>
+        <td>React + Vite customer storefront, Node.js + Express backend, MySQL database, product / category / cart / checkout, ¥ pricing with thousand separator, multi-language (JP / EN), responsive mobile-first design.</td>
+      </tr>
+      <tr>
+        <td class="no">2</td>
+        <td><b>Admin Dashboard (Web)</b></td>
+        <td>Secure admin login, product / category management, order &amp; stock management, customer list, sales report, push notification panel, banner / coupon management.</td>
+      </tr>
+      <tr>
+        <td class="no">3</td>
+        <td><b>Backend API &amp; Database</b></td>
+        <td>REST API layer, JWT-based authentication, role-based access (admin / customer), MySQL schema, input validation, error handling, secure password hashing, API documentation.</td>
+      </tr>
+      <tr>
+        <td class="no">4</td>
+        <td><b>Android App (Flutter / Dart)</b></td>
+        <td>Single-codebase mobile app — product browsing, search, cart, checkout, order tracking, push notifications, in-app payment flow, Google Maps for delivery, profile &amp; order history.</td>
+      </tr>
+      <tr>
+        <td class="no">5</td>
+        <td><b>iOS App (Flutter / Dart)</b></td>
+        <td>Same codebase as Android — App Store-ready build, iOS-native gestures, Apple Pay ready, push notifications via APNs.</td>
+      </tr>
+      <tr>
+        <td class="no">6</td>
+        <td><b>Japan Payment Gateway Integration</b></td>
+        <td>Stripe (Visa / MasterCard / Amex / JCB), PayPay (Japan #1 mobile pay), LINE Pay, Konbini convenience-store voucher, Bank Transfer (Furikomi), Cash on Delivery (Yamato / Sagawa courier).</td>
+      </tr>
+      <tr>
+        <td class="no">7</td>
+        <td><b>Order &amp; Inventory System</b></td>
+        <td>Real-time stock tracking, low-stock alerts, order status flow (placed → packed → shipped → delivered), invoice PDF generation, email confirmation, refrigerated-box shipping rules.</td>
+      </tr>
+      <tr>
+        <td class="no">8</td>
+        <td><b>SEO &amp; Performance</b></td>
+        <td>Meta tags, OG tags, sitemap.xml, robots.txt, lazy-load images, page-speed optimisation, structured data for products (JSON-LD), JP search-engine friendly URLs.</td>
+      </tr>
+      <tr>
+        <td class="no">9</td>
+        <td><b>Deployment &amp; App Publishing</b></td>
+        <td>Production VPS / cloud hosting setup, NGINX, Let's Encrypt SSL, domain &amp; DNS configuration, CI/CD pipeline, Play Store listing + asset upload, App Store submission support.</td>
+      </tr>
+      <tr>
+        <td class="no">10</td>
+        <td><b>Documentation &amp; Training</b></td>
+        <td>Written admin-manual (PDF), API documentation, 1-hour live training session (recorded), 30-day post-launch bug-fix support.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <!-- ===== Japan Specific Features ===== -->
+  <h3 class="section"><span class="num">03</span>Japan-Specific Features (Included)</h3>
+  <ul class="check flat">
+    <li>¥ (Japanese Yen) currency — native formatting (¥1,480)</li>
+    <li>Free-delivery threshold support (e.g. over ¥10,000 — already configured)</li>
+    <li>Refrigerated-box shipping notice for combined fresh &amp; frozen orders</li>
+    <li>Multi-language: Japanese / English (Bengali optional)</li>
+    <li>JST timezone — order, delivery slots, business-day calculation</li>
+    <li>Japan national holidays + Obon + New Year campaigns aware</li>
+    <li>Japanese postal-code (〒) + prefecture (都道府県) + city address fields</li>
+    <li>Japanese phone-number (+81) validation</li>
+    <li>Yamato / Sagawa / Japan Post courier integration (manual COD handling)</li>
+  </ul>
+
+  <!-- ===== Payment Gateway Detail ===== -->
+  <h3 class="section"><span class="num">04</span>Japan Payment Gateways — Details</h3>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:36px;">#</th>
+        <th>Gateway</th>
+        <th>Type</th>
+        <th>Notes</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="no">1</td>
+        <td><b>Stripe</b></td>
+        <td>💳 International Credit / Debit</td>
+        <td>Visa, MasterCard, Amex, JCB all supported. Native ¥ currency, multi-currency, dashboard refund, recommended for foreign + Japanese cards.</td>
+      </tr>
+      <tr>
+        <td class="no">2</td>
+        <td><b>PayPay</b></td>
+        <td>📱 Japan's #1 Mobile Pay</td>
+        <td>60M+ active users nationwide. Online checkout + QR支付 support. Merchant registration with PayPay required.</td>
+      </tr>
+      <tr>
+        <td class="no">3</td>
+        <td><b>LINE Pay</b></td>
+        <td>💚 LINE App Payment</td>
+        <td>90M+ LINE app users in Japan. One-tap checkout from inside LINE.</td>
+      </tr>
+      <tr>
+        <td class="no">4</td>
+        <td><b>Konbini Payment</b></td>
+        <td>🏪 Convenience Store Voucher</td>
+        <td>Seven-Eleven / Lawson / FamilyMart counter payment via voucher barcode. Very popular in Japan for first-time / unbanked buyers.</td>
+      </tr>
+      <tr>
+        <td class="no">5</td>
+        <td><b>Bank Transfer (Furikomi)</b></td>
+        <td>🏦 Direct Bank</td>
+        <td>GMO Bank Transfer API or manual transfer with auto-reconciliation. Buyer receives bank instructions post-checkout.</td>
+      </tr>
+      <tr>
+        <td class="no">6</td>
+        <td><b>Cash on Delivery</b></td>
+        <td>💵 Courier COD</td>
+        <td>Yamato / Sagawa collect cash on delivery. Popular for refrigerated &amp; frozen halal-meat orders where customer prefers cardless purchase.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="small-note">
+    <b>Recommendation:</b> Stripe + PayPay + Konbini দিয়ে launch করলেই
+    Japan market এর 90%+ buyer cover হয়ে যায়। LINE Pay ও Bank Transfer
+    later add করা যাবে without rebuild.
+  </div>
+
+  <!-- ===== Included / Not Included ===== -->
+  <h3 class="section"><span class="num">05</span>What's Included &amp; Excluded</h3>
+  <div class="twocol">
+    <div>
+      <h4 class="subsection">✅ Included</h4>
+      <ul class="check flat">
+        <li>100% source-code ownership (transferred to client)</li>
+        <li>30 days post-launch bug-fix support</li>
+        <li>Responsive design — phone, tablet, desktop</li>
+        <li>Free SSL certificate (Let's Encrypt)</li>
+        <li>Basic SEO setup (meta + sitemap)</li>
+        <li>1-hour live training + recorded video</li>
+        <li>Written admin manual (PDF, EN + JP)</li>
+      </ul>
+    </div>
+    <div>
+      <h4 class="subsection">❌ Not Included (extra)</h4>
+      <ul class="cross flat">
+        <li>SMS notification gateway — available on request</li>
+        <li>Multi-vendor marketplace module — available on request</li>
+        <li>Live chat / WhatsApp integration — available on request</li>
+        <li>Annual renewal — hosting, domain, SSL, app-store fees</li>
+        <li>Stripe / PayPay / LINE Pay per-transaction commissions (merchant side)</li>
+        <li>Apple Developer Account ($99/yr) &amp; Google Play Account ($25 one-time)</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ===== Timeline ===== -->
+  <h3 class="section"><span class="num">06</span>Project Timeline</h3>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:38px;">Phase</th>
+        <th>Deliverable</th>
+        <th style="width:90px;">Duration</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1</td>
+        <td>UI wireframe + design approval, payment merchant registrations (Stripe / PayPay)</td>
+        <td>Week 1</td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>Backend API + database + admin dashboard (web)</td>
+        <td>Week 2 – 3</td>
+      </tr>
+      <tr>
+        <td>3</td>
+        <td>Customer web storefront + payment gateway integration</td>
+        <td>Week 3 – 4</td>
+      </tr>
+      <tr>
+        <td>4</td>
+        <td>Flutter mobile app (Android + iOS) — feature parity with web</td>
+        <td>Week 4 – 5</td>
+      </tr>
+      <tr>
+        <td>5</td>
+        <td>QA + Play Store / App Store submission + deployment + training</td>
+        <td>Week 5</td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="small-note">
+    <b>Total estimated duration:</b> 5 weeks (35 working days).
+    Web &amp; mobile developed in parallel to keep timeline short.
+  </div>
+
+  <!-- ===== Total ===== -->
+  <div class="total-box">
+    <div class="label">Total Project Value</div>
+    <div class="amount">৳ 90,000 BDT</div>
+    <div class="words">Ninety Thousand Taka Only</div>
+  </div>
+
+  <!-- ===== Terms ===== -->
+  <h3 class="section"><span class="num">07</span>Terms &amp; Conditions</h3>
+  <div class="terms">
+    <ul class="flat">
+      <li><b>Payment Schedule:</b> 50% advance on signing, remaining balance on final delivery &amp; go-live.</li>
+      <li><b>Validity:</b> This quotation is valid for <b>7 days</b> from the issue date.</li>
+      <li><b>Revisions:</b> Up to 2 design &amp; scope revisions per phase included; additional revisions billed separately.</li>
+      <li><b>Hosting &amp; Domain:</b> Annual renewal — hosting ~৳6,000, domain (.jp / .com) ~৳1,200–2,500/year. SSL free via Let's Encrypt.</li>
+      <li><b>App-Store Fees:</b> Apple Developer Account ($99/year) &amp; Google Play Account ($25 one-time) are payable directly by client to Apple / Google.</li>
+      <li><b>Payment-Gateway Fees:</b> Stripe (~3.6%), PayPay (~3.0–3.5%), Konbini (¥190 fixed) — paid by merchant per transaction, not included in project cost.</li>
+      <li><b>Source Code:</b> Full ownership transferred to client after final payment. Code is hosted on client's private Git repository.</li>
+      <li><b>Support:</b> 30 days of free bug-fix support post delivery; further support on AMC (Annual Maintenance Contract) basis.</li>
+      <li><b>Cancellation:</b> Advance is non-refundable once work has started. Full refund if cancelled before work begins.</li>
+    </ul>
+  </div>
+
+  <!-- ===== Signature ===== -->
+  <div class="signature">
+    <div class="box">
+      <b>For Client</b><br />
+      Halal Mart — Japan<br /><br /><br />
+      Authorized Signatory<br />
+      <span style="color:var(--muted);">Date: _______________</span>
+    </div>
+    <div class="box">
+      <b>For A2 Technologies BD</b><br />
+      Development Team<br /><br /><br />
+      Authorized Signatory<br />
+      <span style="color:var(--muted);">Date: 26 November 2026</span>
+    </div>
+  </div>
+
+  <footer class="stamp">
+    Thank you for the opportunity. <span style="color:var(--brand);"> Bismillah</span> 🤝
+  </footer>
+</div>
+
+<!-- ===== Browser-only quick actions ===== -->
+<div class="no-print">
+  <p>Print / Save as PDF: Use your browser's print button (Ctrl + P) → choose &ldquo;Save as PDF&rdquo; as destination.</p>
+  <button onclick="window.print()">🖨️ Print / Save as PDF</button>
+  <button class="outline" onclick="document.querySelector('.no-print').style.display='none'">Hide this bar</button>
+</div>
+
+</body>
+</html>

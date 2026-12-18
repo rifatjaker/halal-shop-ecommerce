@@ -36,8 +36,8 @@ export default function Login() {
       <div className="auth-card">
         <div className="auth-brand">
           <div className="logo-mark" style={{ width: 52, height: 52, fontSize: 26 }}>🌙</div>
-          <strong>Halal Mart</strong>
-          <span>HALAL FOOD · JAPAN</span>
+          <strong>Nagoya Cravings</strong>
+          <span>HALAL RESTAURANT & MART</span>
         </div>
 
         <div className="auth-tabs">
@@ -96,7 +96,7 @@ export default function Login() {
 
         <p className="auth-switch">
           {mode === 'login' ? (
-            <>New to Halal Mart?{' '}
+            <>New to Nagoya Cravings?{' '}
               <a href="#" onClick={(e) => { e.preventDefault(); setMode('register'); setError(''); }}>Create an account</a>
             </>
           ) : (

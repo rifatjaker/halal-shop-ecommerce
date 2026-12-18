@@ -1,0 +1,140 @@
+/* ============================================================
+ * POS entry stylesheet
+ * Global src/index.css defines the shared Tailwind v4 theme
+ * (brand colors, fonts, shadows). This file holds POS-only
+ * CSS that Tailwind utilities can't express cleanly:
+ *   - receipt modal animations & paper styling
+ *   - print rules (print ONLY the receipt, 80mm thermal width)
+ * ============================================================ */
+
+/* ---------- receipt modal ---------- */
+
+@keyframes rcpt-fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes rcpt-pop-in {
+  0%   { opacity: 0; transform: translateY(14px) scale(0.94); }
+  60%  { opacity: 1; transform: translateY(-2px) scale(1.01); }
+  100% { opacity: 1; transform: translateY(0)    scale(1); }
+}
+
+.rcpt-backdrop {
+  animation: rcpt-fade-in 0.18s ease-out both;
+}
+
+.rcpt-pop {
+  animation: rcpt-pop-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+/* success banner on top of the modal */
+.rcpt-success {
+  background: linear-gradient(135deg, #0e9f6e, #067a52);
+  color: #fff;
+}
+
+/* receipt "paper" with perforated (zigzag) top & bottom edges */
+.rcpt-paper {
+  --rcpt-notch: 10px;
+  position: relative;
+  background: #fff;
+  filter: drop-shadow(0 10px 18px rgb(0 0 0 / 0.25));
+}
+.rcpt-paper::before,
+.rcpt-paper::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--rcpt-notch);
+  background-image: linear-gradient(45deg,  transparent 50%, #fff 50%),
+                    linear-gradient(-45deg, transparent 50%, #fff 50%);
+  background-size: var(--rcpt-notch) var(--rcpt-notch);
+  background-repeat: repeat-x;
+}
+.rcpt-paper::before { top:  calc(var(--rcpt-notch) * -1 + 1px); }
+.rcpt-paper::after  { bottom: calc(var(--rcpt-notch) * -1 + 1px); transform: scaleY(-1); }
+
+/* scissors + dashed cut line under the paper */
+.rcpt-cut {
+  color: #94a3b8;
+  font-size: 11px;
+  letter-spacing: 2px;
+  user-select: none;
+}
+
+/* ---------- print: ONLY the receipt, 80mm thermal roll ---------- */
+
+/* 80mm thermal roll — "size: 80mm auto" দিলে Chrome print preview-তে
+ * paper size স্বয়ংক্রিয়ভাবে 80mm হয় (height auto = roll, শেষ হলে কাটে)।
+ * থার্মাল প্রিন্টারের প্রিন্টেবল প্রস্থ ~72–76mm; এজি-র জন্য @page margin 0
+ * রেখে কনটেন্টেই 74mm width + ভেতরের padding দেওয়া হয়েছে।
+ * Firefox @page size সাপোর্ট করে না — সেখানে preview-তে paper size
+ * ম্যানুয়ালি সিলেক্ট করতে হয় (dialog-এ hint আছে)। */
+@page {
+  size: 80mm auto;
+  margin: 0;
+}
+
+/* Chrome prints the RECEIPT ONLY when it is the topmost layer:
+ * everything else gets display:none, the receipt is re-rooted to
+ * <body> via fixed positioning. We also neutralize #root's own
+ * stacking/overflow so nothing clips or offsets the receipt. */
+@media print {
+  /* modal animation transform-এর ভেতরে position:fixed ভেঙে যায় —
+   * print-এ animation/transform বন্ধ */
+  .rcpt-pop, .rcpt-backdrop {
+    animation: none !important;
+    transform: none !important;
+    backdrop-filter: none !important;
+  }
+
+  /* app-এর সব container display:none — শুধু .print-area বাদ
+   *
+   * ⚠️ এই নিয়মটা "receipt-print" class ছাড়া আর কোথাও কাজ করে না।
+   * আগে `body *` ছিল, যেটা পুরো পেজ hide করে দিত — ফলে অন্য
+   * ফিচারের (যেমন stock report) প্রিন্ট ফাঁকা পেজ হয়ে যেত।
+   * এখন class টা JS শুধু তখনই body-তে লাগায় যখন আসলেই কোনো
+   * রিসিট স্ক্রিনে খোলা আছে (POS.jsx / Returns.jsx)। */
+  body.receipt-print * {
+    visibility: hidden !important;
+  }
+  body.receipt-print .print-area,
+  body.receipt-print .print-area * {
+    visibility: visible !important;
+  }
+
+  /* #root (React mount) — height/overflow reset না করলে fixed
+   * element-কে clip করে এবং স্ক্রলবার আসে */
+  body.receipt-print #root {
+    position: static !important;
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  /* receipt-কে কাগজের একদম ওপরে বসাও — থার্মাল রোলের প্রথম লাইন থেকে */
+  body.receipt-print .print-area {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    margin: 0 !important;
+    padding: 3mm 3mm 0 3mm !important;  /* printer-এর ডেড জোন ছোট, ভেতরেই margin */
+    width: 80mm !important;
+    max-width: 80mm !important;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
+    filter: none !important;   /* drop-shadow বাদ — কাগজে দাগ পড়ে */
+    border-radius: 0 !important;
+  }
+  /* perforated edge pseudo-elements print-এ যাবে না (কাগজেই সেঁধে যায়) */
+  body.receipt-print .print-area::before,
+  body.receipt-print .print-area::after { display: none !important; }
+
+  /* black on white, crisp monospace */
+  body.receipt-print .print-area,
+  body.receipt-print .print-area * {
+    color: #000 !important;
+    background: transparent !important;
+  }
+}

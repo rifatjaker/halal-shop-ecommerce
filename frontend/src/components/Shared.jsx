@@ -35,7 +35,7 @@ export function Footer() {
             <div className="foot-logo">
               <div className="logo-mark">🌙</div>
               <div>
-                <h4>Halal Mart</h4>
+                <h4>Nagoya Cravings</h4>
                 <p className="foot-tag">100% Halal · 100% Authentic</p>
               </div>
             </div>
@@ -91,7 +91,7 @@ export function Footer() {
       </div>
 
       <div className="footer-bottom">
-        <span>© {new Date().getFullYear()} Halal Mart — Demo store with mock data · React + Vite</span>
+        <span>© {new Date().getFullYear()} Nagoya Cravings — Demo store with mock data · React + Vite</span>
         <span>🌙 Bismillah — made with ❤️ for the Muslim community in Japan</span>
       </div>
     </footer>

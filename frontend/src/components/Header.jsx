@@ -12,7 +12,7 @@ export default function Header() {
         <Link to="/" className="logo">
           <div className="logo-mark">🌙</div>
           <div className="logo-text">
-            <strong>Halal Mart</strong>
+            <strong>Nagoya Cravings</strong>
             <span>{storeInfo.tagline}</span>
           </div>
         </Link>

@@ -1,0 +1,61 @@
+# ============================================================
+# Nagoya Cravings — public_html/NagoyaCravings/.htaccess
+#
+# This folder contains BOTH the frontend (React build) and the
+# PHP API. Routing rules:
+#   /api/*  and /media/*  → index.php (backend front controller)
+#   everything else       → static file if it exists, else the
+#                           SPA entry (index.html) for client routes
+#                           like /shop, /pos, /admin
+# ============================================================
+
+# index.php নয় — index.html আগে (SPA টা static, API শুধু /api, /media পাথে)
+DirectoryIndex index.html index.php
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Pass the Authorization header to PHP (needed for JWT Bearer tokens)
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+  # 1) Backend API + media streaming → PHP front controller
+  RewriteRule ^(api|media)(/|$) index.php [L]
+
+  # 1b) Block any stray private/backend folder probes (they don't live here,
+  #     but a denied 403 is safer than a SPA 200)
+  RewriteRule ^(private|backend)(/|$) - [F]
+
+  # ── POS-ONLY PHASE ──────────────────────────────────────────
+  # এখন শুধু POS লাইভ, EC সাইট পরে ডিপ্লয় হবে।
+  # App root (/NagoyaCravings/ বা index.html) খুললেই POS-এ পাঠাও,
+  # যাতে স্টাফরা সরাসরি লগইন পায় এবং EC ডেমো পেজ কেউ না দেখে।
+  # ⚠️ EC সাইট লাইভ করার দিন এই পুরো POS-ONLY ব্লকটা ডিলিট করে দিতে হবে।
+  #
+  # NOTE: %{THE_REQUEST} ব্যবহার হয়েছে (%{REQUEST_URI} নয়) কারণ এটা
+  # ব্রাউজারের আসল request line — internal redirect-এ বদলায় না।
+  # SPA fallback প্রতিটা route-কে internally index.html-এ rewrite করে;
+  # REQUEST_URI দিয়ে ম্যাচ করালে ওই rewrite-ও ধরা পড়ে → redirect loop।
+  # THE_REQUEST দিয়ে শুধু ব্রাউজারের সরাসরি request ধরা হয়:
+  #   /NagoyaCravings/ · /NagoyaCravings · /NagoyaCravings/index.html (+query)
+  RewriteCond "%{THE_REQUEST}" "^[A-Z]+[[:space:]]/NagoyaCravings(/index[.]html)?/?[[:space:]?]"
+  RewriteRule ^ /NagoyaCravings/pos [R=302,L]
+  # ── end POS-ONLY PHASE ─────────────────────────────────────
+
+  # 2) Existing files/dirs (js, css, images, favicon) served directly
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # 3) SPA fallback: every other path → index.html (React Router)
+  RewriteRule ^ index.html [L]
+</IfModule>
+
+# Baseline security
+Options -Indexes
+ServerSignature Off
+
+# Block direct access to any stray dotfiles (.env, .git, etc.)
+<FilesMatch "^\.">
+  Require all denied
+</FilesMatch>

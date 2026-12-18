@@ -5,9 +5,30 @@
 // fetch/axios calls returning the same shapes.
 // ============================================================
 
+// Vite exposes the configured `base` here. On a sub-folder deploy
+// this is "/NagoyaCravings/", on a root deploy it's "/".
+// Components import the `img()` helper below and pass any
+// "/products/...", "/categories/..." or "/media/..." path through it
+// so the image resolves no matter where the site is hosted.
+import { apiUrl } from '../base';
+
+const BASE = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+
+// Join BASE + a path that may or may not start with "/". Always
+// strips leading slashes so we never produce "//products/...".
+// - "/media/..." (API-served images) follow the API_BASE — on the
+//   cross-domain ecommerce build that points at soft.a2technologiesbd.com.
+// - Everything else (demo assets under the SPA folder) follows BASE.
+export const img = (p) => {
+  const s = String(p);
+  if (/^https?:\/\//.test(s)) return s;      // already absolute
+  if (s.startsWith('/media/')) return apiUrl(s);
+  return BASE + s.replace(/^\/+/, '');
+};
+
 export const storeInfo = {
-  name: 'Halal Mart',
-  tagline: 'Halal Food · Japan',
+  name: 'Nagoya Cravings',
+  tagline: 'Halal Restaurant & Mart',
   banner: 'Enjoy FREE DELIVERY on orders of ¥10,000 or more. If you order fresh and frozen items together, your order may be delivered together in a refrigerated box.',
   currency: '¥',
   freeDeliveryThreshold: 10000,
@@ -143,7 +164,7 @@ export const products = [
     "stock": 74,
     "popular": true,
     "image": "/products/lal-shak-250gm.webp",
-    "description": "Halal certified fresh vegetables imported and quality checked. Authentic Lal Shak 250gm — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified fresh vegetables imported and quality checked. Authentic Lal Shak 250gm — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 2,
@@ -164,7 +185,7 @@ export const products = [
     "stock": 95,
     "popular": false,
     "image": "/products/cosy-wafer-rools-strawberry-flavor-117g.webp",
-    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Cosy Wafer Rools Strawberry Flavor — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Cosy Wafer Rools Strawberry Flavor — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 3,
@@ -185,7 +206,7 @@ export const products = [
     "stock": 87,
     "popular": false,
     "image": "/products/cosy-wafer-rools-salted-mango-flavor-117g.webp",
-    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Cosy Wafer Rools Salted Mango Flavor — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Cosy Wafer Rools Salted Mango Flavor — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 4,
@@ -206,7 +227,7 @@ export const products = [
     "stock": 55,
     "popular": false,
     "image": "/products/tipo-durian-cream-egg-cookies-220g.webp",
-    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Tipo Durian Cream & Egg Cookies — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Tipo Durian Cream & Egg Cookies — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 5,
@@ -227,7 +248,7 @@ export const products = [
     "stock": 21,
     "popular": true,
     "image": "/products/tipo-cream-egg-cookies-220g.webp",
-    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Tipo Cream Egg Cookies — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Tipo Cream Egg Cookies — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 6,
@@ -248,7 +269,7 @@ export const products = [
     "stock": 6,
     "popular": false,
     "image": "/products/milky-shorties-biscuits-325g-maliban.webp",
-    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Milky Shorties Biscuits 325g — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Milky Shorties Biscuits 325g — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 7,
@@ -269,7 +290,7 @@ export const products = [
     "stock": 20,
     "popular": false,
     "image": "/products/nice-coconut-biscuits-200g-maliban.webp",
-    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Nice Coconut Biscuits 200g — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Nice Coconut Biscuits 200g — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 8,
@@ -290,7 +311,7 @@ export const products = [
     "stock": 54,
     "popular": false,
     "image": "/products/jelabi-zoolbia-650g.webp",
-    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic Jelabi /Zoolbia Big packet — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic Jelabi /Zoolbia Big packet — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 9,
@@ -311,7 +332,7 @@ export const products = [
     "stock": 86,
     "popular": true,
     "image": "/products/couscous-500g.webp",
-    "description": "Halal certified rice & grains imported and quality checked. Authentic Couscous — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified rice & grains imported and quality checked. Authentic Couscous — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 10,
@@ -332,7 +353,7 @@ export const products = [
     "stock": 95,
     "popular": true,
     "image": "/products/chicken-leg-whole-big-size-2kg.webp",
-    "description": "Halal certified halal chicken imported and quality checked. Authentic Chicken Leg Whole Big Size — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified halal chicken imported and quality checked. Authentic Chicken Leg Whole Big Size — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 11,
@@ -353,7 +374,7 @@ export const products = [
     "stock": 75,
     "popular": false,
     "image": "/products/bumbu-nasi-kuning-turmeric-rice-seasoning-60g.webp",
-    "description": "Halal certified whole spices imported and quality checked. Authentic Bumbu Nasi Kuning Turmeric Rice Seasoning — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified whole spices imported and quality checked. Authentic Bumbu Nasi Kuning Turmeric Rice Seasoning — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 12,
@@ -374,7 +395,7 @@ export const products = [
     "stock": 39,
     "popular": false,
     "image": "/products/uht-coconut-milk-200ml.webp",
-    "description": "Halal certified juice & milk imported and quality checked. Authentic UHT Coconut Milk — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified juice & milk imported and quality checked. Authentic UHT Coconut Milk — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 13,
@@ -395,7 +416,7 @@ export const products = [
     "stock": 11,
     "popular": false,
     "image": "/products/coconut-cream-200ml-kara.webp",
-    "description": "Halal certified juice & milk imported and quality checked. Authentic Coconut Cream 200ml (Kara) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified juice & milk imported and quality checked. Authentic Coconut Cream 200ml (Kara) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 14,
@@ -416,7 +437,7 @@ export const products = [
     "stock": 8,
     "popular": false,
     "image": "/products/uht-coconut-milk-400ml.webp",
-    "description": "Halal certified juice & milk imported and quality checked. Authentic UHT Coconut Milk — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified juice & milk imported and quality checked. Authentic UHT Coconut Milk — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 15,
@@ -437,7 +458,7 @@ export const products = [
     "stock": 34,
     "popular": false,
     "image": "/products/coconut-milk-400ml-kara.webp",
-    "description": "Halal certified juice & milk imported and quality checked. Authentic Coconut Milk 400ml (Kara) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified juice & milk imported and quality checked. Authentic Coconut Milk 400ml (Kara) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 16,
@@ -458,7 +479,7 @@ export const products = [
     "stock": 70,
     "popular": false,
     "image": "/products/fresh-deshi-magur-fish-500g-30g-bangladeshi.webp",
-    "description": "Halal certified fish & seafood imported and quality checked. Authentic Fresh Deshi Magur Fish 500g (±30g) Bangladeshi — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified fish & seafood imported and quality checked. Authentic Fresh Deshi Magur Fish 500g (±30g) Bangladeshi — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 17,
@@ -479,7 +500,7 @@ export const products = [
     "stock": 94,
     "popular": false,
     "image": "/products/polos-in-brine-600g-pure-curry.webp",
-    "description": "Halal certified canned & jarred imported and quality checked. Authentic Polos in Brine 600g (Pure Curry) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified canned & jarred imported and quality checked. Authentic Polos in Brine 600g (Pure Curry) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 18,
@@ -500,7 +521,7 @@ export const products = [
     "stock": 89,
     "popular": false,
     "image": "/products/fresh-big-baim-fish-500g-30g.webp",
-    "description": "Halal certified fish & seafood imported and quality checked. Authentic Fresh Big Baim Fish 500g (±30g) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified fish & seafood imported and quality checked. Authentic Fresh Big Baim Fish 500g (±30g) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 19,
@@ -521,7 +542,7 @@ export const products = [
     "stock": 60,
     "popular": true,
     "image": "/products/chicken-masala-50g-national.webp",
-    "description": "Halal certified spice mix imported and quality checked. Authentic Chicken Masala 50g — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified spice mix imported and quality checked. Authentic Chicken Masala 50g — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 20,
@@ -542,7 +563,7 @@ export const products = [
     "stock": 24,
     "popular": false,
     "image": "/products/pure-honey-250g-hemani.webp",
-    "description": "Halal certified sauces & paste imported and quality checked. Authentic Pure Honey 250g (Hemani) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified sauces & paste imported and quality checked. Authentic Pure Honey 250g (Hemani) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 21,
@@ -563,7 +584,7 @@ export const products = [
     "stock": 6,
     "popular": false,
     "image": "/products/chicken-crispy-skin-salted-egg-flavour-60g.webp",
-    "description": "Halal certified chips & noodles imported and quality checked. Authentic Chicken Crispy Skin (Salted Egg Flavour) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chips & noodles imported and quality checked. Authentic Chicken Crispy Skin (Salted Egg Flavour) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 22,
@@ -584,7 +605,7 @@ export const products = [
     "stock": 17,
     "popular": false,
     "image": "/products/chicken-crispy-skin-gosht-pepper-flavour-60g.webp",
-    "description": "Halal certified chips & noodles imported and quality checked. Authentic Chicken Crispy Skin (Gosht Pepper Flavour) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chips & noodles imported and quality checked. Authentic Chicken Crispy Skin (Gosht Pepper Flavour) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 23,
@@ -605,7 +626,7 @@ export const products = [
     "stock": 50,
     "popular": false,
     "image": "/products/crab-chips-200g-sa-giang.webp",
-    "description": "Halal certified chips & noodles imported and quality checked. Authentic Crab Chips 200g (SA Giang) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chips & noodles imported and quality checked. Authentic Crab Chips 200g (SA Giang) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 24,
@@ -626,7 +647,7 @@ export const products = [
     "stock": 83,
     "popular": false,
     "image": "/products/shrimp-chips-200g-sa-giang.webp",
-    "description": "Halal certified chips & noodles imported and quality checked. Authentic Shrimp Chips 200g (SA Giang) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chips & noodles imported and quality checked. Authentic Shrimp Chips 200g (SA Giang) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 25,
@@ -647,7 +668,7 @@ export const products = [
     "stock": 95,
     "popular": false,
     "image": "/products/coconut-fine-200g-campo-belo.webp",
-    "description": "Halal certified flour & baking imported and quality checked. Authentic Coconut Fine 200g (Campo Belo) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified flour & baking imported and quality checked. Authentic Coconut Fine 200g (Campo Belo) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 26,
@@ -668,7 +689,7 @@ export const products = [
     "stock": 78,
     "popular": false,
     "image": "/products/coconut-long-slice-200g-campo-belo.webp",
-    "description": "Halal certified flour & baking imported and quality checked. Authentic Coconut Long slice 200g (Campo Belo) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified flour & baking imported and quality checked. Authentic Coconut Long slice 200g (Campo Belo) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 27,
@@ -689,7 +710,7 @@ export const products = [
     "stock": 43,
     "popular": true,
     "image": "/products/chilli-flakes-85g-thar-lon-thu.webp",
-    "description": "Halal certified whole spices imported and quality checked. Authentic Chilli Flakes 85g (Thar Lon Thu) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified whole spices imported and quality checked. Authentic Chilli Flakes 85g (Thar Lon Thu) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 28,
@@ -710,7 +731,7 @@ export const products = [
     "stock": 13,
     "popular": false,
     "image": "/products/kapale-api-special-mix-230g-10-sachet.webp",
-    "description": "Halal certified tea & coffee imported and quality checked. Authentic Kapal Api Special Mix 230g (10 Sachet) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified tea & coffee imported and quality checked. Authentic Kapal Api Special Mix 230g (10 Sachet) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 29,
@@ -731,7 +752,7 @@ export const products = [
     "stock": 7,
     "popular": false,
     "image": "/products/frozen-jackfruit-250g.webp",
-    "description": "Halal certified frozen & canned imported and quality checked. Authentic Frozen Jackfruit — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified frozen & canned imported and quality checked. Authentic Frozen Jackfruit — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 30,
@@ -752,7 +773,7 @@ export const products = [
     "stock": 29,
     "popular": false,
     "image": "/products/ibadah-special-coconut-pie-16pcs.webp",
-    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH SPECIAL COCONUT PIE (16pcs) Large Pack — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH SPECIAL COCONUT PIE (16pcs) Large Pack — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 31,
@@ -773,7 +794,7 @@ export const products = [
     "stock": 66,
     "popular": false,
     "image": "/products/fresh-puti-fish-1kg.webp",
-    "description": "Halal certified fish & seafood imported and quality checked. Authentic Fresh Puti Fish — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified fish & seafood imported and quality checked. Authentic Fresh Puti Fish — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 32,
@@ -794,7 +815,7 @@ export const products = [
     "stock": 92,
     "popular": false,
     "image": "/products/fresh-puti-fish-500g.webp",
-    "description": "Halal certified fish & seafood imported and quality checked. Authentic Fresh Puti Fish — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified fish & seafood imported and quality checked. Authentic Fresh Puti Fish — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 33,
@@ -815,7 +836,7 @@ export const products = [
     "stock": 91,
     "popular": false,
     "image": "/products/treat-milk-chocolate-bar-55g4pcs.webp",
-    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic Treat Milk Chocolate Bar 55g*4pcs — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic Treat Milk Chocolate Bar 55g*4pcs — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 34,
@@ -836,7 +857,7 @@ export const products = [
     "stock": 64,
     "popular": false,
     "image": "/products/coconut-flavored-cream-biscuits-90g.webp",
-    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Coconut Flavored Cream Biscuits — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Coconut Flavored Cream Biscuits — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 35,
@@ -857,7 +878,7 @@ export const products = [
     "stock": 28,
     "popular": false,
     "image": "/products/chocolate-flavored-cream-biscuits-90g.webp",
-    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Chocolate Flavored Cream Biscuits — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Chocolate Flavored Cream Biscuits — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 36,
@@ -878,7 +899,7 @@ export const products = [
     "stock": 7,
     "popular": false,
     "image": "/products/strawberry-flavored-cream-biscuits-pran-90g.webp",
-    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Strawberry Flavored Cream Biscuits — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Strawberry Flavored Cream Biscuits — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 37,
@@ -899,7 +920,7 @@ export const products = [
     "stock": 14,
     "popular": false,
     "image": "/products/vanilla-flavored-cream-biscuits-90g.webp",
-    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Vanilla Flavored Cream Biscuits — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified biscuits & cookies imported and quality checked. Authentic Vanilla Flavored Cream Biscuits — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 38,
@@ -920,7 +941,7 @@ export const products = [
     "stock": 45,
     "popular": false,
     "image": "/products/coconut-pie-5pcs.webp",
-    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH SPECIAL COCONUT PIE (5pcs) Small — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH SPECIAL COCONUT PIE (5pcs) Small — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 39,
@@ -941,7 +962,7 @@ export const products = [
     "stock": 80,
     "popular": false,
     "image": "/products/abc-mi-hot-gulai-chicken-flavor-cup-noodles-60g.webp",
-    "description": "Halal certified chips & noodles imported and quality checked. Authentic ABC MI Hot Gulai Chicken Flavor Cup Noodles — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chips & noodles imported and quality checked. Authentic ABC MI Hot Gulai Chicken Flavor Cup Noodles — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 40,
@@ -962,7 +983,7 @@ export const products = [
     "stock": 95,
     "popular": false,
     "image": "/products/abc-mi-cup-beef-flavor-noodles-60g.webp",
-    "description": "Halal certified chips & noodles imported and quality checked. Authentic ABC MI Cup BEEF Flavor Noodles — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chips & noodles imported and quality checked. Authentic ABC MI Cup BEEF Flavor Noodles — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 41,
@@ -983,7 +1004,7 @@ export const products = [
     "stock": 82,
     "popular": false,
     "image": "/products/java-latte-25-sachets-500g.webp",
-    "description": "Halal certified tea & coffee imported and quality checked. Authentic Java Latte 25 Sachets — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified tea & coffee imported and quality checked. Authentic Java Latte 25 Sachets — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 42,
@@ -1004,7 +1025,7 @@ export const products = [
     "stock": 48,
     "popular": false,
     "image": "/products/fresh-bangladeshi-koral-fish-500g.webp",
-    "description": "Halal certified fish & seafood imported and quality checked. Authentic Fresh Bangladeshi Koral Fish cut — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified fish & seafood imported and quality checked. Authentic Fresh Bangladeshi Koral Fish cut — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 43,
@@ -1025,7 +1046,7 @@ export const products = [
     "stock": 16,
     "popular": false,
     "image": "/products/kochu-shak-1kg.webp",
-    "description": "Halal certified fresh vegetables imported and quality checked. Authentic Fresh Kochu Shak — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified fresh vegetables imported and quality checked. Authentic Fresh Kochu Shak — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 44,
@@ -1046,7 +1067,7 @@ export const products = [
     "stock": 6,
     "popular": false,
     "image": "/products/ibadah-special-pound-cake-500g-large-size.webp",
-    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH Special Pound Cake 500g (Large Size) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH Special Pound Cake 500g (Large Size) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 45,
@@ -1067,7 +1088,7 @@ export const products = [
     "stock": 25,
     "popular": false,
     "image": "/products/pound-cake-300g.webp",
-    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH Special Pound Cake — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH Special Pound Cake — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 46,
@@ -1088,7 +1109,7 @@ export const products = [
     "stock": 61,
     "popular": false,
     "image": "/products/ibadah-coconut-rochers-180g.webp",
-    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH Coconut Rochers — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH Coconut Rochers — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 47,
@@ -1109,7 +1130,7 @@ export const products = [
     "stock": 90,
     "popular": false,
     "image": "/products/ibadah-coconut-rochers-340g-big-packet.webp",
-    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH Coconut Rochers 340g Big packet — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic IBADAH Coconut Rochers 340g Big packet — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 48,
@@ -1130,7 +1151,7 @@ export const products = [
     "stock": 93,
     "popular": false,
     "image": "/products/nimco-mix-200g-united-king.webp",
-    "description": "Halal certified chips & noodles imported and quality checked. Authentic Nimco Mix 200g (United King) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chips & noodles imported and quality checked. Authentic Nimco Mix 200g (United King) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 49,
@@ -1151,7 +1172,7 @@ export const products = [
     "stock": 68,
     "popular": false,
     "image": "/products/badshahi-mix-200g-united-king.webp",
-    "description": "Halal certified chips & noodles imported and quality checked. Authentic Badshahi Mix 200g (United King) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chips & noodles imported and quality checked. Authentic Badshahi Mix 200g (United King) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 50,
@@ -1172,7 +1193,7 @@ export const products = [
     "stock": 32,
     "popular": false,
     "image": "/products/khat-mitha-200g-united-king.webp",
-    "description": "Halal certified chips & noodles imported and quality checked. Authentic Khat Mitha 200g (United King) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chips & noodles imported and quality checked. Authentic Khat Mitha 200g (United King) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 51,
@@ -1193,7 +1214,7 @@ export const products = [
     "stock": 8,
     "popular": false,
     "image": "/products/dal-moth-classic-160g-united-king.webp",
-    "description": "Halal certified chips & noodles imported and quality checked. Authentic Dal Moth Classic 160g (United King) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chips & noodles imported and quality checked. Authentic Dal Moth Classic 160g (United King) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 52,
@@ -1214,7 +1235,7 @@ export const products = [
     "stock": 11,
     "popular": false,
     "image": "/products/puro-special-dry-cake-300g.webp",
-    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic Puro Special dry cake — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chocolate & sweets imported and quality checked. Authentic Puro Special dry cake — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 53,
@@ -1235,7 +1256,7 @@ export const products = [
     "stock": 40,
     "popular": false,
     "image": "/products/chicken-popcorn-turkey-700g.webp",
-    "description": "Halal certified frozen snacks imported and quality checked. Authentic Chicken Popcorn Turkey — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified frozen snacks imported and quality checked. Authentic Chicken Popcorn Turkey — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 54,
@@ -1256,7 +1277,7 @@ export const products = [
     "stock": 76,
     "popular": false,
     "image": "/products/chicken-shawarma-200g-lezitta.webp",
-    "description": "Halal certified frozen snacks imported and quality checked. Authentic Chicken Shawarma 200g — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified frozen snacks imported and quality checked. Authentic Chicken Shawarma 200g — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 55,
@@ -1277,7 +1298,7 @@ export const products = [
     "stock": 95,
     "popular": false,
     "image": "/products/yaprak-sarmastuffed-vine-leaves-400g-burcu.webp",
-    "description": "Halal certified canned & jarred imported and quality checked. Authentic Yaprak Sarma/Stuffed Vine Leaves 400g — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified canned & jarred imported and quality checked. Authentic Yaprak Sarma/Stuffed Vine Leaves 400g — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 56,
@@ -1298,7 +1319,7 @@ export const products = [
     "stock": 85,
     "popular": true,
     "image": "/products/chin-su-chilli-sauce-250g.webp",
-    "description": "Halal certified sauces & paste imported and quality checked. Authentic Chin-Su Chilli Sauce — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified sauces & paste imported and quality checked. Authentic Chin-Su Chilli Sauce — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 57,
@@ -1319,7 +1340,7 @@ export const products = [
     "stock": 52,
     "popular": true,
     "image": "/products/thai-jasmine-rice-5kg.webp",
-    "description": "Halal certified rice & grains imported and quality checked. Authentic Thai Jasmine Rice — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified rice & grains imported and quality checked. Authentic Thai Jasmine Rice — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 58,
@@ -1340,7 +1361,7 @@ export const products = [
     "stock": 19,
     "popular": true,
     "image": "/products/yadanar-toe-emata-rice-5kg.webp",
-    "description": "Halal certified rice & grains imported and quality checked. Authentic Yadanar Toe Emata Rice — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified rice & grains imported and quality checked. Authentic Yadanar Toe Emata Rice — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 59,
@@ -1361,7 +1382,7 @@ export const products = [
     "stock": 6,
     "popular": false,
     "image": "/products/haleem-masala-ahmed-100g.webp",
-    "description": "Halal certified spice mix imported and quality checked. Authentic Haleem Masala (Ahmed) — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified spice mix imported and quality checked. Authentic Haleem Masala (Ahmed) — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   },
   {
     "id": 60,
@@ -1382,7 +1403,7 @@ export const products = [
     "stock": 22,
     "popular": false,
     "image": "/products/cassava-chips-belta-200g.webp",
-    "description": "Halal certified chips & noodles imported and quality checked. Authentic Cassava Chips — a favorite among our customers in Japan. Delivered fresh from Halal Mart."
+    "description": "Halal certified chips & noodles imported and quality checked. Authentic Cassava Chips — a favorite among our customers in Japan. Delivered fresh from Nagoya Cravings."
   }
 ];
 

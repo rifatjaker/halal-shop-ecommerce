@@ -1,0 +1,8 @@
+
+# secrets & private storage (outside public_html in production)
+backend/.env
+backend/private/
+backend/data/mysql/
+backend/data/mysql_error.log
+deploy/private/**/.env
+deploy/private/**/logs/*
