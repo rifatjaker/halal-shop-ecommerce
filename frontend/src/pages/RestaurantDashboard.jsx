@@ -182,9 +182,82 @@ export default function RestaurantDashboard() {
     return () => { active = false; };
   }, [tables]);
   const printOrder = (order) => {
-    const html = `<html><head><title>Order ${order.order_no}</title><style>@page{margin:8mm}body{font-family:sans-serif;width:72mm}h2{margin:0}.line{border-top:1px dashed #000;margin:8px 0}td{padding:3px}</style></head><body><h2>Table ${order.table_number}</h2><div>Order ${order.order_no}</div><div>${new Date(order.created_at).toLocaleString()}</div><div class="line"></div><table width="100%">${order.items.map(i => `<tr><td>${i.qty} x ${i.name}</td><td align="right">${yen(i.line_total)}</td></tr>`).join('')}</table><div class="line"></div><b>Total ${yen(order.subtotal)}</b>${order.customer_note ? `<p>Note: ${order.customer_note}</p>` : ''}<script>print();</script></body></html>`;
+    const escapeHtml = (value) => String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+    const status = escapeHtml(order.status || 'new').toUpperCase();
+    const items = (order.items || []).map((item) => `
+      <tr>
+        <td class="qty">${escapeHtml(item.qty)}×</td>
+        <td class="item">${escapeHtml(item.name)}</td>
+        <td class="amount">${yen(item.line_total)}</td>
+      </tr>
+    `).join('');
+    const noItems = !(order.items || []).length
+      ? '<tr><td colspan="3" class="empty">NO MENU ITEM - KITCHEN NOTE REQUEST</td></tr>'
+      : '';
+    const note = order.customer_note
+      ? `<section class="note"><div class="note-title">KITCHEN NOTE</div><div class="note-text">${escapeHtml(order.customer_note)}</div></section>`
+      : '';
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Order ${escapeHtml(order.order_no)}</title>
+      <style>
+        @page { size: 80mm auto; margin: 3mm 4mm; }
+        * { box-sizing: border-box; }
+        body { width:72mm; margin:0 auto; color:#111; font-family:Arial,sans-serif; font-size:11pt; }
+        .memo { width:72mm; }
+        .brand { text-align:center; padding:2mm 0 3mm; border-bottom:2px solid #111; }
+        .brand-name { font-size:18pt; font-weight:900; letter-spacing:.5px; line-height:1; }
+        .brand-sub { margin-top:1.5mm; font-size:8pt; font-weight:700; letter-spacing:1.5px; }
+        .table-row { display:flex; align-items:center; justify-content:space-between; gap:3mm; padding:3mm 0 2mm; }
+        .table-box { border:2px solid #111; padding:2mm 3mm; text-align:center; min-width:25mm; }
+        .table-label { font-size:7pt; font-weight:800; letter-spacing:1px; }
+        .table-number { font-size:22pt; font-weight:900; line-height:1; }
+        .status { border:2px solid #111; border-radius:12mm; padding:2mm 3mm; font-size:9pt; font-weight:900; }
+        .meta { font-size:9pt; line-height:1.35; border-top:1px dashed #111; border-bottom:1px dashed #111; padding:2mm 0; }
+        .meta-row { display:flex; justify-content:space-between; gap:2mm; }
+        .meta-label { font-weight:800; }
+        .items { width:100%; border-collapse:collapse; margin-top:2mm; }
+        .items th { border-bottom:2px solid #111; padding:1.5mm 0; font-size:8pt; letter-spacing:.8px; }
+        .items td { border-bottom:1px dashed #777; padding:2mm 0; vertical-align:top; }
+        .items .qty { width:10mm; font-weight:900; font-size:12pt; }
+        .items .item { font-weight:800; }
+        .items .amount { width:18mm; text-align:right; font-weight:900; }
+        .items .empty { text-align:center; padding:4mm 1mm; font-weight:900; border-bottom:1px dashed #777; }
+        .note { margin-top:3mm; border:2px solid #111; padding:2mm; }
+        .note-title { font-size:8pt; font-weight:900; letter-spacing:1px; border-bottom:1px dashed #111; padding-bottom:1mm; }
+        .note-text { padding-top:1.5mm; font-size:12pt; font-weight:900; overflow-wrap:anywhere; }
+        .total { display:flex; justify-content:space-between; align-items:center; border-top:2px solid #111; border-bottom:2px solid #111; margin-top:3mm; padding:2mm 0; }
+        .total-label { font-size:10pt; font-weight:900; letter-spacing:1px; }
+        .total-value { font-size:16pt; font-weight:900; }
+        .footer { text-align:center; padding:3mm 0 1mm; font-size:8pt; }
+        @media print { body{-webkit-print-color-adjust:exact; print-color-adjust:exact;} }
+      </style></head>
+      <body><div class="memo">
+        <div class="brand">
+          <div class="brand-name">NAGOYA CRAVINGS</div>
+          <div class="brand-sub">RESTAURANT ORDER MEMO</div>
+        </div>
+        <div class="table-row">
+          <div class="table-box"><div class="table-label">TABLE</div><div class="table-number">${escapeHtml(order.table_number)}</div></div>
+          <div class="status">${status}</div>
+        </div>
+        <div class="meta">
+          <div class="meta-row"><span class="meta-label">Order</span><span>${escapeHtml(order.order_no)}</span></div>
+          <div class="meta-row"><span class="meta-label">Time</span><span>${escapeHtml(new Date(order.created_at).toLocaleString())}</span></div>
+        </div>
+        <table class="items"><thead><tr><th>QTY</th><th align="left">ITEM</th><th align="right">AMOUNT</th></tr></thead>
+          <tbody>${items}${noItems}</tbody>
+        </table>
+        ${note}
+        <div class="total"><span class="total-label">ORDER TOTAL</span><span class="total-value">${yen(order.subtotal)}</span></div>
+        <div class="footer">Please send to kitchen / serving counter<br>Thank you - Nagoya Cravings</div>
+      </div>
+      <script>window.onload = function () { setTimeout(function () { window.print(); }, 150); };</script></body></html>`;
     const win = window.open('', '_blank', 'width=420,height=700');
-    if (win) { win.document.write(html); win.document.close(); }
+    if (win) { win.document.open(); win.document.write(html); win.document.close(); }
   };
 
   return (
