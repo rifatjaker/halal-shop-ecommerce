@@ -35,6 +35,8 @@ const PRINT_CSS = `
 @page { size: A4 portrait; margin: 12mm 10mm; }
 
 @media print {
+  html, body { width: 100% !important; max-width: 100% !important; overflow: visible !important; }
+
   /* hide the whole app + any sibling portal, keep only this report */
   body > *:not(.stock-portal) { display: none !important; }
 
@@ -72,6 +74,52 @@ const PRINT_CSS = `
     overflow: visible !important;
     padding: 0 !important;
   }
+
+  /* Print tables must fit the A4 page; screen-only horizontal scrollers
+   * must not turn into a second print page/preview scrollbar. */
+  .stock-body [class*="overflow-x-auto"] {
+    overflow: visible !important;
+  }
+  .stock-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: fixed !important;
+  }
+  .stock-table th,
+  .stock-table td {
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+  }
+  .stock-category-table th:nth-child(1),
+  .stock-category-table td:nth-child(1) { width: 25%; }
+  .stock-category-table th:nth-child(2),
+  .stock-category-table td:nth-child(2) { width: 15%; }
+  .stock-category-table th:nth-child(3),
+  .stock-category-table td:nth-child(3) { width: 15%; }
+  .stock-category-table th:nth-child(4),
+  .stock-category-table td:nth-child(4) { width: 21%; }
+  .stock-category-table th:nth-child(5),
+  .stock-category-table td:nth-child(5) { width: 12%; }
+  .stock-category-table th:nth-child(6),
+  .stock-category-table td:nth-child(6) { width: 12%; }
+  .stock-item-table th:nth-child(1),
+  .stock-item-table td:nth-child(1) { width: 0; }
+  .stock-item-table th:nth-child(2),
+  .stock-item-table td:nth-child(2) { width: 5%; }
+  .stock-item-table th:nth-child(3),
+  .stock-item-table td:nth-child(3) { width: 27%; }
+  .stock-item-table th:nth-child(4),
+  .stock-item-table td:nth-child(4) { width: 15%; }
+  .stock-item-table th:nth-child(5),
+  .stock-item-table td:nth-child(5) { width: 17%; }
+  .stock-item-table th:nth-child(6),
+  .stock-item-table td:nth-child(6) { width: 12%; }
+  .stock-item-table th:nth-child(7),
+  .stock-item-table td:nth-child(7) { width: 8%; }
+  .stock-item-table th:nth-child(8),
+  .stock-item-table td:nth-child(8) { width: 10%; }
+  .stock-item-table th:nth-child(9),
+  .stock-item-table td:nth-child(9) { width: 6%; }
 
   /* screen-only chrome */
   .stock-noprint { display: none !important; }
@@ -405,7 +453,7 @@ export default function StockReportModal({ open, onClose }) {
               <section className="mt-4">
                 <h3 className="text-[11px] font-black uppercase tracking-wide text-slate-400">Breakdown by category</h3>
                 <div className="mt-2 overflow-x-auto rounded-xl bg-white shadow-sm">
-                  <table className="stock-table w-full min-w-[640px] text-left text-xs">
+                  <table className="stock-table stock-category-table w-full min-w-[640px] text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
                         <th className="px-3 py-2 font-bold">Category</th>
@@ -451,7 +499,7 @@ export default function StockReportModal({ open, onClose }) {
                   </span>
                 </div>
                 <div className="mt-2 overflow-x-auto rounded-xl bg-white shadow-sm">
-                  <table className="stock-table w-full min-w-[820px] text-left text-xs">
+                  <table className="stock-table stock-item-table w-full min-w-[820px] text-left text-xs">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
                         <th className="stock-noprint-col w-8 px-2 py-2 text-center font-bold">✓</th>
