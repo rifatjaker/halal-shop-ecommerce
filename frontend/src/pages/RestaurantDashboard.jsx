@@ -13,6 +13,9 @@ export default function RestaurantDashboard() {
   const [orders, setOrders] = useState([]);
   const [tables, setTables] = useState([]);
   const [menu, setMenu] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [billTableNumber, setBillTableNumber] = useState('');
+  const [counterBill, setCounterBill] = useState(null);
   const [tab, setTab] = useState('orders');
   const [error, setError] = useState('');
   const [toast, setToast] = useState(null);
@@ -25,15 +28,17 @@ export default function RestaurantDashboard() {
   const load = useCallback(async () => {
     setError('');
     try {
-      const [ordersRes, tablesRes, menuRes] = await Promise.all([
+      const [ordersRes, tablesRes, menuRes, sessionsRes] = await Promise.all([
         posFetch('/api/restaurant/orders'),
         posFetch('/api/restaurant/tables'),
         posFetch('/api/restaurant/menu/manage'),
+        posFetch('/api/restaurant/sessions'),
       ]);
-      const [ordersData, tablesData, menuData] = await Promise.all([ordersRes.json(), tablesRes.json(), menuRes.json()]);
+      const [ordersData, tablesData, menuData, sessionsData] = await Promise.all([ordersRes.json(), tablesRes.json(), menuRes.json(), sessionsRes.json()]);
       setOrders(ordersData.orders || []);
       setTables(tablesData.tables || []);
       setMenu(menuData.items || []);
+      setSessions(sessionsData.sessions || []);
     } catch (e) {
       if (e?.authFailed) { clearPosAuth(); nav('/pos/login'); return; }
       setError(e.message);
@@ -260,6 +265,25 @@ export default function RestaurantDashboard() {
     if (win) { win.document.open(); win.document.write(html); win.document.close(); }
   };
 
+  const printTableBill = (bill) => {
+    const escapeHtml = (value) => String(value ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+    const rows = (bill.items || []).map((item) => `
+      <tr><td class="qty">${escapeHtml(item.qty)}×</td><td>${escapeHtml(item.name)}</td><td class="amount">${yen(item.line_total)}</td></tr>
+    `).join('');
+    const notes = (bill.notes || []).map((note) => `<div>${escapeHtml(note)}</div>`).join('');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Table ${escapeHtml(bill.table.table_number)} bill</title>
+      <style>@page{size:80mm auto;margin:3mm 4mm}*{box-sizing:border-box}body{width:72mm;margin:auto;font-family:Arial,sans-serif;color:#111}.brand{text-align:center;border-bottom:2px solid #111;padding-bottom:3mm}.brand-name{font-size:18pt;font-weight:900}.brand-sub{font-size:8pt;font-weight:800;letter-spacing:1px}.table{display:flex;justify-content:space-between;align-items:center;margin:3mm 0;border-bottom:1px dashed #111;padding-bottom:2mm}.table-no{font-size:22pt;font-weight:900}.items{width:100%;border-collapse:collapse}.items th{border-bottom:2px solid #111;font-size:8pt;padding:2mm 0}.items td{border-bottom:1px dashed #777;padding:2mm 0}.qty{width:10mm;font-weight:900}.amount{text-align:right;font-weight:900}.notes{border:2px solid #111;margin-top:3mm;padding:2mm}.total{display:flex;justify-content:space-between;border-top:2px solid #111;border-bottom:2px solid #111;margin-top:3mm;padding:2mm 0;font-size:15pt;font-weight:900}.footer{text-align:center;font-size:8pt;padding-top:3mm}</style></head>
+      <body><div class="brand"><div class="brand-name">NAGOYA CRAVINGS</div><div class="brand-sub">CONSOLIDATED TABLE BILL</div></div>
+      <div class="table"><div>TABLE</div><div class="table-no">${escapeHtml(bill.table.table_number)}</div></div>
+      <table class="items"><thead><tr><th>QTY</th><th align="left">ITEM</th><th align="right">AMOUNT</th></tr></thead><tbody>${rows}</tbody></table>
+      ${notes ? `<div class="notes"><b>NOTES</b><div>${notes}</div></div>` : ''}
+      <div class="total"><span>TOTAL</span><span>${yen(bill.total)}</span></div>
+      <div class="footer">${bill.orders.length} order(s) · Thank you</div>
+      <script>window.onload=()=>setTimeout(()=>window.print(),150)</script></body></html>`;
+    const win = window.open('', '_blank', 'width=420,height=700');
+    if (win) { win.document.open(); win.document.write(html); win.document.close(); }
+  };
+
   return (
     <main className="bg-[radial-gradient(circle_at_top_left,_rgba(249,115,22,.18),_transparent_35%),linear-gradient(135deg,#09090b,#17130f)] text-white">
       <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-orange-300/15 bg-slate-950/85 px-4 py-3 backdrop-blur">
@@ -284,9 +308,9 @@ export default function RestaurantDashboard() {
       </header>
 
       <nav className="flex gap-2 border-b border-white/10 px-4 py-3">
-        {['orders', ...(manager ? ['tables', 'menu'] : [])].map((name) => (
+        {['orders', 'bills', ...(manager ? ['tables', 'menu'] : [])].map((name) => (
           <button key={name} onClick={() => setTab(name)} className={`flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black capitalize transition ${tab === name ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-lg shadow-orange-950/40' : 'bg-white/10 text-slate-300 hover:bg-white/15'}`}>
-            <span aria-hidden>{name === 'orders' ? '📋' : name === 'tables' ? '🪑' : '🍽️'}</span>
+            <span aria-hidden>{name === 'orders' ? '📋' : name === 'bills' ? '🧾' : name === 'tables' ? '🪑' : '🍽️'}</span>
             {name}
           </button>
         ))}
@@ -358,6 +382,92 @@ export default function RestaurantDashboard() {
                 </div>
               </section>
             ))}
+          </div>
+        </div>
+      )}
+
+      {tab === 'bills' && (
+        <div className="p-4">
+          <div className="grid gap-4 lg:grid-cols-[380px_1fr]">
+            <aside className="h-fit rounded-2xl border border-orange-300/20 bg-slate-900 p-4">
+              <div className="text-lg font-black">🧾 Counter bill lookup</div>
+              <div className="mt-1 text-xs text-slate-400">Customer may say the table number at the counter.</div>
+              <label className="mt-4 block text-xs font-bold text-slate-300">
+                Table number
+                <input value={billTableNumber} onChange={(e) => setBillTableNumber(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-600 bg-white px-3 py-3 text-slate-900" placeholder="Example: 2" />
+              </label>
+              <button onClick={async () => {
+                if (!billTableNumber.trim()) { showToast('Enter a table number.', 'error'); return; }
+                try {
+                  const res = await posFetch(`/api/restaurant/bills/by-table/${encodeURIComponent(billTableNumber.trim())}`);
+                  const data = await res.json();
+                  if (!res.ok) throw new Error(data.message || 'Bill not found');
+                  setCounterBill(data);
+                } catch (e) { setCounterBill(null); showToast(e.message, 'error'); }
+              }} className="mt-3 w-full rounded-xl bg-orange-500 px-4 py-3 text-sm font-black">Find table bill</button>
+
+              <div className="mt-5 space-y-2">
+                <div className="text-xs font-black uppercase tracking-wide text-orange-300">Bill requests</div>
+                {sessions.filter((s) => s.status === 'bill_requested').map((session) => (
+                  <button key={session.id} onClick={() => setBillTableNumber(session.table_number)} className="w-full rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-3 text-left">
+                    <div className="font-black">Table {session.table_number}</div>
+                    <div className="text-xs text-amber-200">{yen(session.subtotal)} · {session.order_count} order(s)</div>
+                  </button>
+                ))}
+                {!sessions.some((s) => s.status === 'bill_requested') && <div className="text-xs text-slate-500">No pending bill requests.</div>}
+              </div>
+            </aside>
+
+            {counterBill ? (
+              <section className="rounded-2xl bg-white p-5 text-slate-900">
+                <div className="flex items-start justify-between">
+                  <div>
+                    <div className="text-xs font-bold text-slate-500">Consolidated table bill</div>
+                    <div className="text-3xl font-black">Table {counterBill.table.table_number}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-xs text-slate-500">{counterBill.orders.length} order(s)</div>
+                    <div className="text-2xl font-black text-orange-600">{yen(counterBill.total)}</div>
+                  </div>
+                </div>
+                <div className="mt-5 divide-y divide-slate-100 border-y border-slate-200">
+                  {counterBill.items.map((item, index) => (
+                    <div key={index} className="flex items-center gap-3 py-3">
+                      <span className="w-10 font-black">{item.qty}×</span>
+                      <span className="flex-1 font-bold">{item.name}</span>
+                      <span className="font-black">{yen(item.line_total)}</span>
+                    </div>
+                  ))}
+                </div>
+                {counterBill.notes?.length > 0 && (
+                  <div className="mt-4 rounded-xl bg-amber-50 p-3 text-sm">
+                    <div className="font-black text-amber-800">Kitchen notes</div>
+                    {counterBill.notes.map((note, i) => <div key={i}>{note}</div>)}
+                  </div>
+                )}
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <button onClick={() => printTableBill(counterBill)} className="rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-black text-white">🖨️ Print consolidated bill</button>
+                  {['cash','card','emoney','qr'].map((method) => (
+                    <button key={method} onClick={async () => {
+                      try {
+                        const res = await posFetch(`/api/restaurant/bills/by-table/${encodeURIComponent(counterBill.table.table_number)}/checkout`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ paymentMethod: method }),
+                        });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.message || 'Checkout failed');
+                        setCounterBill(null);
+                        await load();
+                        showToast(`Table ${counterBill.table.table_number} checked out (${method}).`, 'success');
+                      } catch (e) { showToast(e.message, 'error'); }
+                    }} className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-black capitalize hover:border-orange-400">{method}</button>
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <div className="grid min-h-64 place-items-center rounded-2xl border border-dashed border-slate-600 text-slate-400">Enter a table number or select a bill request.</div>
+            )}
           </div>
         </div>
       )}

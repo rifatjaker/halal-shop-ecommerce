@@ -13,6 +13,7 @@ export default function RestaurantMenu() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [billRequested, setBillRequested] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -67,6 +68,24 @@ export default function RestaurantMenu() {
     finally { setSubmitting(false); }
   };
 
+  const requestBill = async () => {
+    setSubmitting(true);
+    setError('');
+    setSuccess('');
+    try {
+      const res = await fetch(apiUrl('/api/restaurant/sessions/request-bill'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tableToken: token }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Could not request bill');
+      setBillRequested(true);
+      setSuccess(`Bill requested for Table ${data.tableNumber}. Please go to the counter.`);
+    } catch (e) { setError(e.message); }
+    finally { setSubmitting(false); }
+  };
+
   if (error && !table) return <div className="grid min-h-screen place-items-center bg-slate-100 p-6 text-center font-bold text-red-600">{error}</div>;
   if (!table) return <div className="grid min-h-screen place-items-center bg-slate-100 text-slate-500">Loading table menu...</div>;
 
@@ -115,6 +134,9 @@ export default function RestaurantMenu() {
           <span className="text-xs font-black text-slate-600">Kitchen note (optional)</span>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 p-3" rows={3} />
         </label>
+        <button onClick={requestBill} disabled={submitting || billRequested} className="mt-4 w-full rounded-xl border-2 border-orange-500 bg-white px-4 py-3 text-sm font-black text-orange-700 disabled:opacity-50">
+          {billRequested ? '✓ Bill requested — please go to counter' : '🧾 Request bill / checkout'}
+        </button>
       </div>
 
       {(cartItems.length > 0 || note.trim()) && (

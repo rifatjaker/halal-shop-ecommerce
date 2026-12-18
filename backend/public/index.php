@@ -1071,8 +1071,17 @@ if ($method === 'POST' && $path === '/api/restaurant/orders') {
             $lines[] = ['id' => $id, 'name' => $menu['name'], 'price' => $price, 'qty' => $qty];
         }
         $orderNo = 'R-' . date('Ymd') . '-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
-        $insert = $pdo->prepare("INSERT INTO restaurant_orders (table_id,order_no,customer_note,subtotal,status) VALUES (?,?,?,?, 'new')");
-        $insert->execute([(int)$table['id'], $orderNo, trim((string)($body['note'] ?? '')) ?: null, $subtotal]);
+        $sessionStmt = $pdo->prepare("SELECT id FROM restaurant_sessions WHERE table_id=? AND status IN ('open','bill_requested') ORDER BY id DESC LIMIT 1");
+        $sessionStmt->execute([(int)$table['id']]);
+        $session = $sessionStmt->fetch();
+        if (!$session) {
+            $pdo->prepare("INSERT INTO restaurant_sessions (table_id,status) VALUES (?,'open')")->execute([(int)$table['id']]);
+            $sessionId = (int)$pdo->lastInsertId();
+        } else {
+            $sessionId = (int)$session['id'];
+        }
+        $insert = $pdo->prepare("INSERT INTO restaurant_orders (table_id,session_id,order_no,customer_note,subtotal,status) VALUES (?,?,?,?,?, 'new')");
+        $insert->execute([(int)$table['id'], $sessionId, $orderNo, trim((string)($body['note'] ?? '')) ?: null, $subtotal]);
         $orderId = (int)$pdo->lastInsertId();
         $itemInsert = $pdo->prepare("INSERT INTO restaurant_order_items (order_id,menu_item_id,name,unit_price,qty,line_total) VALUES (?,?,?,?,?,?)");
         foreach ($lines as $line) {
@@ -1080,6 +1089,117 @@ if ($method === 'POST' && $path === '/api/restaurant/orders') {
         }
         $pdo->commit();
         json_out(201, ['orderNo' => $orderNo, 'tableNumber' => $table['table_number'], 'subtotal' => $subtotal]);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        json_out(422, ['error' => 'validation', 'message' => $e->getMessage()]);
+    }
+}
+
+/* Customer asks for final bill; staff can then find/checkout the table. */
+if ($method === 'POST' && $path === '/api/restaurant/sessions/request-bill') {
+    $body = json_body();
+    $tableToken = trim((string)($body['tableToken'] ?? ''));
+    if ($tableToken === '') json_out(422, ['error' => 'validation', 'message' => 'Table is required']);
+    $tableStmt = Db::pdo()->prepare("SELECT id,table_number FROM restaurant_tables WHERE qr_token=? AND is_active=1");
+    $tableStmt->execute([$tableToken]);
+    $table = $tableStmt->fetch();
+    if (!$table) json_out(404, ['error' => 'not_found', 'message' => 'Table not found']);
+    $sessionStmt = Db::pdo()->prepare("SELECT id FROM restaurant_sessions WHERE table_id=? AND status IN ('open','bill_requested') ORDER BY id DESC LIMIT 1");
+    $sessionStmt->execute([(int)$table['id']]);
+    $session = $sessionStmt->fetch();
+    if (!$session) json_out(404, ['error' => 'not_found', 'message' => 'No active table session']);
+    Db::pdo()->prepare("UPDATE restaurant_sessions SET status='bill_requested',bill_requested_at=COALESCE(bill_requested_at,CURRENT_TIMESTAMP) WHERE id=?")
+        ->execute([(int)$session['id']]);
+    json_out(200, ['ok' => true, 'tableNumber' => $table['table_number']]);
+}
+
+if ($method === 'GET' && $path === '/api/restaurant/sessions') {
+    $requireRestaurantStaff();
+    $rows = Db::pdo()->query("
+        SELECT s.id,s.status,s.bill_requested_at,t.id AS table_id,t.table_number,
+               COALESCE(SUM(o.subtotal),0) AS subtotal,
+               COUNT(o.id) AS order_count
+        FROM restaurant_sessions s
+        JOIN restaurant_tables t ON t.id=s.table_id
+        LEFT JOIN restaurant_orders o ON o.session_id=s.id AND o.status!='cancelled'
+        WHERE s.status IN ('open','bill_requested')
+        GROUP BY s.id,t.id,t.table_number,s.status,s.bill_requested_at
+        ORDER BY s.status='bill_requested' DESC,s.updated_at DESC
+    ")->fetchAll();
+    foreach ($rows as &$row) {
+        $row['subtotal'] = (float)$row['subtotal'];
+        $row['order_count'] = (int)$row['order_count'];
+    }
+    json_out(200, ['sessions' => $rows]);
+}
+
+if ($method === 'GET' && preg_match('#^/api/restaurant/bills/by-table/(.+)$#', $path, $bm)) {
+    $requireRestaurantStaff();
+    $tableNumber = urldecode($bm[1]);
+    $tableStmt = Db::pdo()->prepare("SELECT id,table_number FROM restaurant_tables WHERE table_number=?");
+    $tableStmt->execute([$tableNumber]);
+    $table = $tableStmt->fetch();
+    if (!$table) json_out(404, ['error' => 'not_found', 'message' => 'Table not found']);
+    $sessionStmt = Db::pdo()->prepare("SELECT id,status,bill_requested_at FROM restaurant_sessions WHERE table_id=? AND status IN ('open','bill_requested') ORDER BY id DESC LIMIT 1");
+    $sessionStmt->execute([(int)$table['id']]);
+    $session = $sessionStmt->fetch();
+    if (!$session) json_out(404, ['error' => 'not_found', 'message' => 'No active bill for this table']);
+
+    $orderStmt = Db::pdo()->prepare("SELECT id,order_no,customer_note,subtotal,status,created_at FROM restaurant_orders WHERE session_id=? AND status!='cancelled' ORDER BY created_at");
+    $orderStmt->execute([(int)$session['id']]);
+    $orders = $orderStmt->fetchAll();
+    $itemStmt = Db::pdo()->prepare("SELECT name,SUM(qty) AS qty,SUM(line_total) AS line_total FROM restaurant_order_items WHERE order_id IN (SELECT id FROM restaurant_orders WHERE session_id=? AND status!='cancelled') GROUP BY name ORDER BY name");
+    $itemStmt->execute([(int)$session['id']]);
+    $items = $itemStmt->fetchAll();
+    $notes = [];
+    $total = 0.0;
+    foreach ($orders as &$order) {
+        $total += (float)$order['subtotal'];
+        $order['subtotal'] = (float)$order['subtotal'];
+        if (trim((string)$order['customer_note']) !== '') $notes[] = trim((string)$order['customer_note']);
+    }
+    foreach ($items as &$item) {
+        $item['qty'] = (int)$item['qty'];
+        $item['line_total'] = (float)$item['line_total'];
+    }
+    json_out(200, ['session' => $session, 'table' => $table, 'orders' => $orders, 'items' => $items, 'notes' => $notes, 'total' => $total]);
+}
+
+if ($method === 'POST' && preg_match('#^/api/restaurant/bills/by-table/(.+)/checkout$#', $path, $bc)) {
+    $requireRestaurantStaff();
+    $tableNumber = urldecode($bc[1]);
+    $tableStmt = Db::pdo()->prepare("SELECT id,table_number FROM restaurant_tables WHERE table_number=?");
+    $tableStmt->execute([$tableNumber]);
+    $table = $tableStmt->fetch();
+    if (!$table) json_out(404, ['error' => 'not_found', 'message' => 'Table not found']);
+    $sessionStmt = Db::pdo()->prepare("SELECT id,status FROM restaurant_sessions WHERE table_id=? AND status IN ('open','bill_requested') ORDER BY id DESC LIMIT 1");
+    $sessionStmt->execute([(int)$table['id']]);
+    $session = $sessionStmt->fetch();
+    if (!$session) json_out(404, ['error' => 'not_found', 'message' => 'No active bill for this table']);
+
+    $pdo = Db::pdo();
+    $pdo->beginTransaction();
+    try {
+        $payment = trim((string)(json_body()['paymentMethod'] ?? 'cash'));
+        $itemStmt = $pdo->prepare("SELECT name,SUM(qty) AS qty,SUM(line_total) AS line_total FROM restaurant_order_items WHERE order_id IN (SELECT id FROM restaurant_orders WHERE session_id=? AND status!='cancelled') GROUP BY name ORDER BY name");
+        $itemStmt->execute([(int)$session['id']]);
+        $items = $itemStmt->fetchAll();
+        $orderStmt = $pdo->prepare("SELECT id,order_no,customer_note,subtotal,status,created_at FROM restaurant_orders WHERE session_id=? AND status!='cancelled' ORDER BY created_at");
+        $orderStmt->execute([(int)$session['id']]);
+        $orders = $orderStmt->fetchAll();
+        $total = 0.0;
+        $notes = [];
+        foreach ($orders as &$order) {
+            $total += (float)$order['subtotal'];
+            if (trim((string)$order['customer_note']) !== '') $notes[] = trim((string)$order['customer_note']);
+        }
+        $pdo->prepare("UPDATE restaurant_orders SET status='checked_out',payment_method=?,checked_out_at=CURRENT_TIMESTAMP WHERE session_id=? AND status!='cancelled'")
+            ->execute([$payment,(int)$session['id']]);
+        $pdo->prepare("UPDATE restaurant_sessions SET status='checked_out',payment_method=?,checked_out_at=CURRENT_TIMESTAMP WHERE id=?")
+            ->execute([$payment,(int)$session['id']]);
+        $pdo->commit();
+        foreach ($items as &$item) { $item['qty']=(int)$item['qty']; $item['line_total']=(float)$item['line_total']; }
+        json_out(200, ['table' => $table, 'sessionId' => (int)$session['id'], 'orders' => $orders, 'items' => $items, 'notes' => $notes, 'total' => $total, 'paymentMethod' => $payment]);
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         json_out(422, ['error' => 'validation', 'message' => $e->getMessage()]);
