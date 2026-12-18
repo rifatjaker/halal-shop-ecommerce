@@ -858,9 +858,13 @@ function DashboardInner() {
                   <button onClick={() => nav('/pos/returns')} className="rounded-xl bg-amber-500 px-3 py-2.5 text-xs font-black text-white shadow-sm">↩️ Returns</button>
                   <button onClick={() => setStockReport(true)} className="rounded-xl bg-slate-800 px-3 py-2.5 text-xs font-black text-white shadow-sm">📦 Stock report</button>
                   <button onClick={() => setPrinterSetup(true)} className="rounded-xl bg-sky-700 px-3 py-2.5 text-xs font-black text-white shadow-sm">🖨️ Printer</button>
-                  <button onClick={() => nav('/pos')} className="rounded-xl border border-emerald-300 bg-white px-3 py-2.5 text-xs font-black text-emerald-800 shadow-sm">Open register</button>
+                  <button onClick={() => nav('/pos')} className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-white px-3 py-2.5 text-xs font-black text-emerald-800 shadow-sm">
+                    <span aria-hidden>🧾</span> Open register
+                  </button>
                   {staff?.role === 'admin' && (
-                    <button onClick={() => setUserManagement(true)} className="rounded-xl border border-violet-300 bg-violet-50 px-3 py-2.5 text-xs font-black text-violet-800 shadow-sm">👥 User management</button>
+                    <button onClick={() => setUserManagement(true)} className="flex items-center gap-2 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2.5 text-xs font-black text-violet-800 shadow-sm">
+                      <span aria-hidden>👥</span> User management
+                    </button>
                   )}
                 </div>
               </div>
