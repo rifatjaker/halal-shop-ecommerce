@@ -1268,16 +1268,32 @@ function DashboardInner() {
       </main>
 
       {/* ===== footer ===== */}
-      <footer className="w-full px-4 pb-6 pt-2 text-center text-[11px] text-slate-400">
-        © {new Date().getFullYear()} Nagoya Cravings · Developed by{' '}
-        <a
-          href="https://a2technologiesbd.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-bold text-brand-dark underline decoration-brand/40 underline-offset-2 hover:text-brand"
-        >
-          A2 Technologies
-        </a>
+      <footer className="mt-4 border-t border-slate-200 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 text-slate-300">
+        <div className="mx-auto flex max-w-7xl flex-col items-center gap-3 px-5 py-5 text-center sm:flex-row sm:justify-between sm:text-left">
+          <div className="flex items-center gap-3">
+            <img src={img('logo.png')} alt="Nagoya Cravings" className="h-9 w-9 rounded-full ring-2 ring-emerald-400/30" />
+            <div>
+              <div className="text-sm font-black text-white">Nagoya Cravings POS</div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Operations Dashboard</div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] sm:justify-end">
+            <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 font-bold text-emerald-300">● System online</span>
+            <span className="text-slate-400">© {new Date().getFullYear()} Nagoya Cravings</span>
+            <span className="text-slate-600">•</span>
+            <span>
+              Developed by{' '}
+              <a
+                href="https://a2technologiesbd.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-black text-sky-300 underline decoration-sky-400/40 underline-offset-2 hover:text-sky-200"
+              >
+                A2 Technologies
+              </a>
+            </span>
+          </div>
+        </div>
       </footer>
 
       {/* toast */}
