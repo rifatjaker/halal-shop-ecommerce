@@ -31,6 +31,29 @@ const PAYMENTS = [
   { id: 'emoney', label: 'e-Money' },
   { id: 'qr', label: 'QR' },
 ];
+
+const playWarningTone = () => {
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContext) return;
+
+  const context = new AudioContext();
+  const start = context.currentTime;
+  [0, 0.16].forEach((offset) => {
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = 'square';
+    oscillator.frequency.setValueAtTime(880, start + offset);
+    gain.gain.setValueAtTime(0.0001, start + offset);
+    gain.gain.exponentialRampToValueAtTime(0.12, start + offset + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.12);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(start + offset);
+    oscillator.stop(start + offset + 0.13);
+  });
+  setTimeout(() => context.close(), 500);
+};
+
 function useClock() {
   const [now, setNow] = useState(new Date());
   useEffect(() => {
@@ -218,8 +241,10 @@ export default function POS() {
   const [posting, setPosting] = useState(false);
   const checkout = async () => {
     if (!cartItems.length) return spinToast('Cart is empty');
-    if (payMethod === 'cash' && depositNum < total)
+    if (payMethod === 'cash' && depositNum < total) {
+      playWarningTone();
       return spinToast('Enter enough cash to cover the total');
+    }
 
     setPosting(true);
     try {
