@@ -145,8 +145,19 @@ export default function POS() {
   const [toastMsg, setToastMsg] = useState(null);
   const [confirmLogout, setConfirmLogout] = useState(false); // logout confirmation modal
   const [stockReport, setStockReport] = useState(false); // stock report overlay
+  const [heldTransactions, setHeldTransactions] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem('nagoya-pos-held-transactions') || '[]');
+    } catch {
+      return [];
+    }
+  });
   const [cartFlash, flashCart] = useFlash();
   const toastT = useRef(null);
+
+  useEffect(() => {
+    sessionStorage.setItem('nagoya-pos-held-transactions', JSON.stringify(heldTransactions));
+  }, [heldTransactions]);
 
   /* ----- LIVE DATA (no mock fallback) ----- */
   const [products, setProducts] = useState([]);   // from GET /api/pos/products
@@ -212,6 +223,29 @@ export default function POS() {
     setDeposit('');
     setCounted({});
     setReview(false);
+  };
+
+  const holdCart = () => {
+    if (!cart.length) {
+      if (!heldTransactions.length) return spinToast('No transaction on hold');
+      const [transaction, ...remaining] = heldTransactions;
+      setCart(transaction.cart);
+      setPayMethod(transaction.payMethod);
+      setDeposit(transaction.deposit);
+      setHeldTransactions(remaining);
+      spinToast('Held transaction recalled');
+      return;
+    }
+    const transaction = {
+      id: Date.now(),
+      heldAt: new Date().toISOString(),
+      cart,
+      payMethod,
+      deposit,
+    };
+    setHeldTransactions((prev) => [transaction, ...prev]);
+    clearCart();
+    spinToast('Transaction put on hold');
   };
 
   /* ----- scan handler: keyboard-wedge scanners hit Enter ----- */
@@ -714,10 +748,11 @@ export default function POS() {
           {/* checkout button */}
           <div className="flex gap-2 p-3">
             <button
+              onClick={holdCart}
               className="rounded-xl bg-white/10 px-4 py-4 text-sm font-bold text-slate-300 hover:bg-white/20"
-              title="Hold the transaction (recall it later)"
+              title={cart.length ? 'Hold the transaction' : 'Recall the most recent held transaction'}
             >
-              Hold
+              Hold{heldTransactions.length ? ` (${heldTransactions.length})` : ''}
             </button>
             <button
               onClick={checkout}
