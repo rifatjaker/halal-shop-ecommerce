@@ -3,7 +3,7 @@ import { PRINTER_SETTINGS_KEY } from '../lib/printerBridge';
 
 const SETTINGS_KEY = PRINTER_SETTINGS_KEY;
 const defaultSettings = {
-  agentUrl: 'http://127.0.0.1:18245',
+  agentUrl: 'https://127.0.0.1:18245',
   printer: '',
   paperWidth: '80',
   autoPrint: true,

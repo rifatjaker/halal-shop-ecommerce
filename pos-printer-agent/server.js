@@ -1,4 +1,6 @@
 const http = require('http');
+const https = require('https');
+const fs = require('fs');
 const { execFile } = require('child_process');
 const path = require('path');
 
@@ -6,6 +8,8 @@ const PORT = Number(process.env.POS_PRINTER_AGENT_PORT || 18245);
 const TOKEN = process.env.POS_PRINTER_AGENT_TOKEN || '';
 
 const sendScript = path.join(__dirname, 'send-printer.ps1');
+const certFile = process.env.POS_PRINTER_CERT || path.join(__dirname, 'cert.pem');
+const keyFile = process.env.POS_PRINTER_KEY || path.join(__dirname, 'key.pem');
 
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -44,7 +48,7 @@ async function sendRaw(printer, payload) {
   await runPowershell(['-File', sendScript, '-PrinterName', printer, '-PayloadBase64', payload]);
 }
 
-const server = http.createServer(async (req, res) => {
+async function requestHandler(req, res) {
   cors(res);
   if (req.method === 'OPTIONS') return res.writeHead(204).end();
   if (!authorized(req)) return json(res, 401, { error: 'Unauthorized' });
@@ -70,8 +74,18 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   json(res, 404, { error: 'Not found' });
-});
+}
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`Nagoya POS Printer Agent listening on http://127.0.0.1:${PORT}`);
-});
+if (fs.existsSync(certFile) && fs.existsSync(keyFile)) {
+  https.createServer({
+    cert: fs.readFileSync(certFile),
+    key: fs.readFileSync(keyFile),
+  }, requestHandler).listen(PORT, '127.0.0.1', () => {
+    console.log(`Nagoya POS Printer Agent listening on https://127.0.0.1:${PORT}`);
+  });
+} else {
+  http.createServer(requestHandler).listen(PORT, '127.0.0.1', () => {
+    console.log(`Nagoya POS Printer Agent listening on http://127.0.0.1:${PORT}`);
+    console.log('HTTPS certificate not found. Run generate-cert.ps1 before using the hosted HTTPS POS site.');
+  });
+}

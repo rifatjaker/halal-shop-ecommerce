@@ -12,12 +12,21 @@ Local Windows service for USB ESC/POS thermal printers and an RJ11 cash drawer.
 
 ## Start
 
+For the hosted HTTPS POS site, create a local trusted certificate first:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\generate-cert.ps1
+```
+
+Import `cert.pem` into Windows **Current User > Trusted Root Certification Authorities** (normally via `certlm.msc`/Certificate Import for Local Machine requires admin). Open `https://127.0.0.1:18245/status` once and accept/trust it, then start:
+
 ```powershell
 cd pos-printer-agent
 npm start
 ```
 
-The agent listens only on `127.0.0.1:18245`.
+The agent listens only on `127.0.0.1:18245`. HTTPS is required for the hosted HTTPS dashboard; HTTP is only a fallback for local development.
 
 Open the Manager Dashboard, select **Printer & drawer**, reconnect, select the Windows printer name, and use test print/test drawer.
 

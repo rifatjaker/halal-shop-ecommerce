@@ -3,7 +3,7 @@ export const PRINTER_SETTINGS_KEY = 'nagoya-pos-printer-settings';
 export const getPrinterSettings = () => {
   try {
     return {
-      agentUrl: 'http://127.0.0.1:18245',
+      agentUrl: 'https://127.0.0.1:18245',
       printer: '',
       paperWidth: '80',
       autoPrint: true,
@@ -12,7 +12,7 @@ export const getPrinterSettings = () => {
     };
   } catch {
     return {
-      agentUrl: 'http://127.0.0.1:18245',
+      agentUrl: 'https://127.0.0.1:18245',
       printer: '',
       paperWidth: '80',
       autoPrint: true,
