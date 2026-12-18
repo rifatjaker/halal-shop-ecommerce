@@ -5,6 +5,7 @@ import { img } from '../data/mockData'; // logo path → deploy base
 import JsBarcode from 'jsbarcode'; // barcode label printing
 // Stock report — full-screen overlay with its own A4 print stylesheet
 import StockReportModal from './StockReport';
+import PrinterSetup from '../components/PrinterSetup';
 // Manager session = POS staff JWT (role manager/admin) — same login
 // system as the register, but the landing page is this dashboard.
 import { getPosAuth, clearPosAuth, posFetch } from '../posAuth';
@@ -553,6 +554,7 @@ function DashboardInner() {
   const [restock, setRestock] = useState({}); // {productId: qty}
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [stockReport, setStockReport] = useState(false); // stock report overlay
+  const [printerSetup, setPrinterSetup] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -840,6 +842,10 @@ function DashboardInner() {
               <button onClick={() => setStockReport(true)}
                 className="flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-slate-700 active:scale-95">
                 📦 Stock report
+              </button>
+              <button onClick={() => setPrinterSetup(true)}
+                className="flex items-center gap-2 rounded-xl bg-sky-700 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-sky-800 active:scale-95">
+                🖨️ Printer & drawer
               </button>
               <button onClick={() => nav('/pos')}
                 className="flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-slate-700 active:scale-95">
@@ -1277,6 +1283,7 @@ function DashboardInner() {
       {stockReport && (
         <StockReportModal open onClose={() => setStockReport(false)} />
       )}
+      <PrinterSetup open={printerSetup} onClose={() => setPrinterSetup(false)} />
 
       {/* logout confirm */}
       {confirmLogout && (

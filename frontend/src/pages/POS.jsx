@@ -6,6 +6,7 @@ import { img } from '../data/mockData'; // logo path → deploy base
 import StockReportModal from './StockReport';
 // POS staff session — separate JWT login, NOT the ecommerce admin auth
 import { getPosAuth, clearPosAuth, posFetch } from '../posAuth';
+import { drawerPayload, getPrinterSettings, receiptPayload, sendPrinterPayload } from '../lib/printerBridge';
 import '../pos.css'; // receipt modal animations + print rules
 
 /* ================================================================
@@ -292,6 +293,21 @@ export default function POS() {
       setPaid(receipt);
       setReview(false);
       clearCart();
+      const printerSettings = getPrinterSettings();
+      if (printerSettings.autoPrint) {
+        try {
+          await sendPrinterPayload(receiptPayload(receipt), printerSettings);
+        } catch (error) {
+          spinToast(error.message || 'Receipt print failed');
+        }
+      }
+      if (payMethod === 'cash' && printerSettings.autoOpenDrawer) {
+        try {
+          await sendPrinterPayload(drawerPayload(), printerSettings);
+        } catch (error) {
+          spinToast(error.message || 'Cash drawer open failed');
+        }
+      }
     } catch (e) {
       if (e?.authFailed) {
         clearPosAuth();
