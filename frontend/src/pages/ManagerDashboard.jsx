@@ -522,6 +522,7 @@ function DashboardInner() {
   const [toast, showToast] = useToast();
 
   const [stats, setStats] = useState(null);
+  const [restaurantStats, setRestaurantStats] = useState(null);
   const [lowStockAt, setLowStockAt] = useState(10);
   const [lowStock, setLowStock] = useState([]);
   // monitoring report: today's sales by payment method + 7-day trend
@@ -560,15 +561,18 @@ function DashboardInner() {
     setLoading(true);
     setApiError(null);
     try {
-      const [dRes, cRes, pRes] = await Promise.all([
+      const [dRes, cRes, pRes, rRes] = await Promise.all([
         posFetch('/api/pos/dashboard'),
         posFetch('/api/pos/categories'),
         posFetch('/api/pos/admin/products'),
+        posFetch('/api/restaurant/dashboard').catch(() => null),
       ]);
       if (!dRes.ok || !cRes.ok || !pRes.ok) throw new Error('Server returned an error');
       const d = await dRes.json();
       const c = await cRes.json();
       const p = await pRes.json();
+      if (rRes?.ok) setRestaurantStats(await rRes.json());
+      else setRestaurantStats(null);
       setStats(d.stats);
       setLowStockAt(d.lowStockAt ?? 10);
       setLowStock(d.lowStock ?? []);
@@ -783,7 +787,7 @@ function DashboardInner() {
         {!loading && !apiError && (
           <>
             {/* ===== count meters = card menu (click → opens its report below) ===== */}
-            <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
               {[
                 {
                   icon: '📦', label: 'Total products', value: stats?.totalProducts ?? 0,
@@ -810,11 +814,19 @@ function DashboardInner() {
                 },
                 {
                   icon: '💰', label: "Today's sales", value: `${stats?.todaySales ?? 0} · ${yen(stats?.todayTotal ?? 0)}`,
-                  sub: 'payment breakdown + 7-day trend',
+                  sub: 'POS payment breakdown + 7-day trend',
                   cls: 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200 hover:ring-emerald-400',
                   labelCls: 'text-emerald-700', pillCls: 'bg-white/80 text-emerald-700 ring-1 ring-emerald-300',
                   pill: 'View report',
                   onClick: () => toggleSection('sales', salesRef),
+                },
+                {
+                  icon: '🍽️', label: "Today's restaurant sales", value: `${restaurantStats?.todayOrders ?? 0} · ${yen(restaurantStats?.todayTotal ?? 0)}`,
+                  sub: `${restaurantStats?.activeOrders ?? 0} active orders · ${restaurantStats?.activeTables ?? 0} tables`,
+                  cls: 'bg-orange-50 text-orange-900 ring-1 ring-orange-200 hover:ring-orange-400',
+                  labelCls: 'text-orange-700', pillCls: 'bg-white/80 text-orange-700 ring-1 ring-orange-300',
+                  pill: 'Open restaurant',
+                  onClick: () => nav('/restaurant/dashboard'),
                 },
               ].map((c) => (
                 <button key={c.label} type="button" onClick={c.onClick}
@@ -829,36 +841,38 @@ function DashboardInner() {
               ))}
             </section>
 
-            {/* ===== quick actions ===== */}
-            <section className="mt-3 flex flex-wrap gap-2">
-              <button onClick={() => setFormTarget('new')}
-                className="flex items-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-brand-dark active:scale-95">
-                ＋ Add new product
-              </button>
-              <button onClick={() => nav('/pos/returns')}
-                className="flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-amber-600 active:scale-95">
-                ↩️ Product returns
-              </button>
-              <button onClick={() => setStockReport(true)}
-                className="flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-slate-700 active:scale-95">
-                📦 Stock report
-              </button>
-              <button onClick={() => setPrinterSetup(true)}
-                className="flex items-center gap-2 rounded-xl bg-sky-700 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-sky-800 active:scale-95">
-                🖨️ Printer & drawer
-              </button>
-              <button onClick={() => nav('/restaurant/dashboard')}
-                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:from-orange-600 hover:to-red-600 active:scale-95">
-                🍽️ Restaurant dashboard
-              </button>
-              <button onClick={() => nav('/pos')}
-                className="flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-slate-700 active:scale-95">
-                🧾 Open register
-              </button>
-              <button onClick={loadAll}
-                className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-black text-slate-600 shadow-sm transition hover:border-brand hover:text-brand active:scale-95">
-                ⟳ Refresh data
-              </button>
+            {/* ===== POS / Restaurant operations — visually separated ===== */}
+            <section className="mt-4 grid gap-3 lg:grid-cols-2">
+              <div className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-4 shadow-sm">
+                <div className="mb-3 flex items-center gap-2">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-600 text-lg text-white">🧾</span>
+                  <div>
+                    <div className="text-sm font-black text-slate-900">POS operations</div>
+                    <div className="text-[10px] font-bold text-emerald-700">Register, products and POS reports</div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => setFormTarget('new')} className="rounded-xl bg-brand px-3 py-2.5 text-xs font-black text-white shadow-sm">＋ Add product</button>
+                  <button onClick={() => nav('/pos/returns')} className="rounded-xl bg-amber-500 px-3 py-2.5 text-xs font-black text-white shadow-sm">↩️ Returns</button>
+                  <button onClick={() => setStockReport(true)} className="rounded-xl bg-slate-800 px-3 py-2.5 text-xs font-black text-white shadow-sm">📦 Stock report</button>
+                  <button onClick={() => setPrinterSetup(true)} className="rounded-xl bg-sky-700 px-3 py-2.5 text-xs font-black text-white shadow-sm">🖨️ Printer</button>
+                  <button onClick={() => nav('/pos')} className="rounded-xl border border-emerald-300 bg-white px-3 py-2.5 text-xs font-black text-emerald-800 shadow-sm">Open register</button>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-orange-200 bg-gradient-to-br from-orange-50 via-amber-50 to-white p-4 shadow-sm">
+                <div className="mb-3 flex items-center gap-2">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-red-500 text-lg text-white">🍽️</span>
+                  <div>
+                    <div className="text-sm font-black text-slate-900">Restaurant operations</div>
+                    <div className="text-[10px] font-bold text-orange-700">Tables, menu, kitchen and restaurant sales</div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => nav('/restaurant/dashboard')} className="rounded-xl bg-gradient-to-r from-orange-500 to-red-500 px-4 py-2.5 text-xs font-black text-white shadow-sm">Open restaurant dashboard</button>
+                  <button onClick={loadAll} className="rounded-xl border border-orange-300 bg-white px-3 py-2.5 text-xs font-black text-orange-800 shadow-sm">⟳ Refresh sales</button>
+                </div>
+              </div>
             </section>
 
             {/* ===== monitoring report (collapsible) ===== */}

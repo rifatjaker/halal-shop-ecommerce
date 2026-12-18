@@ -1013,6 +1013,22 @@ if ($method === 'GET' && $path === '/api/restaurant/menu') {
     json_out(200, ['items' => $rows]);
 }
 
+if ($method === 'GET' && $path === '/api/restaurant/dashboard') {
+    $requireRestaurantStaff();
+    $pdo = Db::pdo();
+    $today = $pdo->query("SELECT COUNT(*) AS orders_count, COALESCE(SUM(subtotal),0) AS total FROM restaurant_orders WHERE status='checked_out' AND DATE(checked_out_at)=CURDATE()")->fetch();
+    $active = $pdo->query("SELECT COUNT(*) AS orders_count FROM restaurant_orders WHERE status IN ('new','preparing','ready','served')")->fetch();
+    $tables = $pdo->query("SELECT COUNT(*) AS tables_count FROM restaurant_tables WHERE is_active=1")->fetch();
+    $menu = $pdo->query("SELECT COUNT(*) AS items_count FROM restaurant_menu_items WHERE is_available=1")->fetch();
+    json_out(200, [
+        'todayOrders' => (int)$today['orders_count'],
+        'todayTotal' => (float)$today['total'],
+        'activeOrders' => (int)$active['orders_count'],
+        'activeTables' => (int)$tables['tables_count'],
+        'availableMenuItems' => (int)$menu['items_count'],
+    ]);
+}
+
 if ($method === 'GET' && preg_match('#^/api/restaurant/table/(.+)$#', $path, $tm)) {
     $token = urldecode($tm[1]);
     $stmt = Db::pdo()->prepare("SELECT id,table_number,qr_token,is_active FROM restaurant_tables WHERE qr_token=?");
