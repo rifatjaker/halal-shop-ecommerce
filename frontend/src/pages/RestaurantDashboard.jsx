@@ -65,6 +65,32 @@ export default function RestaurantDashboard() {
   }).then(() => setTableNumber(''));
 
   const deleteTable = (id) => action(`/api/restaurant/tables/${id}`, { method: 'DELETE' });
+  const editTable = (table) => {
+    const number = window.prompt('Table number', table.table_number);
+    if (number === null || !number.trim()) return;
+    action(`/api/restaurant/tables/${table.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tableNumber: number.trim() }),
+    });
+  };
+  const printTableQr = (table) => {
+    const url = qrUrl(table.qr_token);
+    const qrImage = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(url)}`;
+    const html = `<!doctype html><html><head><title>Table ${table.table_number} QR</title><style>
+      @page { size: 60mm 60mm; margin: 3mm; }
+      body { margin:0; font-family:Arial,sans-serif; text-align:center; color:#111; }
+      .sticker { width:54mm; height:54mm; display:flex; flex-direction:column; align-items:center; justify-content:center; box-sizing:border-box; border:1px solid #bbb; }
+      h1 { margin:0 0 2mm; font-size:16pt; }
+      img { width:38mm; height:38mm; }
+      .hint { margin-top:1mm; font-size:8pt; }
+    </style></head><body><div class="sticker"><h1>Table ${table.table_number}</h1><img src="${qrImage}"><div class="hint">Scan to order</div></div><script>window.onload=()=>window.print();</script></body></html>`;
+    const win = window.open('', '_blank', 'width=520,height=620');
+    if (win) {
+      win.document.write(html);
+      win.document.close();
+    }
+  };
 
   const createMenu = () => action('/api/restaurant/menu/manage', {
     method: 'POST',
@@ -212,7 +238,11 @@ export default function RestaurantDashboard() {
                 <div className="text-lg font-black">Table {table.table_number}</div>
                 <img className="mx-auto mt-3 h-44 w-44" alt={`QR for table ${table.table_number}`} src={`https://api.qrserver.com/v1/create-qr-code/?size=176x176&data=${encodeURIComponent(qrUrl(table.qr_token))}`} />
                 <div className="mt-2 break-all text-[10px] text-slate-500">{qrUrl(table.qr_token)}</div>
-                <button onClick={() => deleteTable(table.id)} className="mt-3 rounded-lg bg-red-100 px-3 py-2 text-xs font-black text-red-700">Delete</button>
+                <div className="mt-3 flex gap-2">
+                  <button onClick={() => editTable(table)} className="rounded-lg bg-sky-100 px-3 py-2 text-xs font-black text-sky-700">Edit</button>
+                  <button onClick={() => printTableQr(table)} className="rounded-lg bg-emerald-100 px-3 py-2 text-xs font-black text-emerald-700">Print QR</button>
+                  <button onClick={() => deleteTable(table.id)} className="rounded-lg bg-red-100 px-3 py-2 text-xs font-black text-red-700">Delete</button>
+                </div>
               </article>
             ))}
           </div>

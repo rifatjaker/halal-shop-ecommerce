@@ -1151,6 +1151,19 @@ if ($method === 'DELETE' && preg_match('#^/api/restaurant/tables/([0-9]+)$#', $p
     json_out(200, ['ok' => true]);
 }
 
+if ($method === 'PATCH' && preg_match('#^/api/restaurant/tables/([0-9]+)$#', $path, $tm)) {
+    $requireRestaurantStaff(true);
+    $number = trim((string)(json_body()['tableNumber'] ?? ''));
+    if ($number === '') json_out(422, ['error' => 'validation', 'message' => 'Table number required']);
+    try {
+        $stmt = Db::pdo()->prepare("UPDATE restaurant_tables SET table_number=? WHERE id=?");
+        $stmt->execute([$number, (int)$tm[1]]);
+        json_out(200, ['ok' => true]);
+    } catch (PDOException $e) {
+        json_out(422, ['error' => 'validation', 'message' => 'Table number already exists']);
+    }
+}
+
 if ($method === 'GET' && $path === '/api/restaurant/menu/manage') {
     $requireRestaurantStaff();
     $rows = Db::pdo()->query("SELECT * FROM restaurant_menu_items ORDER BY sort_order ASC,name ASC")->fetchAll();
