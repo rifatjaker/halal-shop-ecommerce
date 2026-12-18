@@ -878,7 +878,9 @@ function DashboardInner() {
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button onClick={() => nav('/restaurant/dashboard')} className="rounded-xl bg-gradient-to-r from-orange-500 to-red-500 px-4 py-2.5 text-xs font-black text-white shadow-sm">Open restaurant dashboard</button>
+                  <button onClick={() => nav('/restaurant/dashboard')} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 px-4 py-2.5 text-xs font-black text-white shadow-sm">
+                    <span aria-hidden>🍽️</span> Open restaurant dashboard
+                  </button>
                   <button onClick={loadAll} className="rounded-xl border border-orange-300 bg-white px-3 py-2.5 text-xs font-black text-orange-800 shadow-sm">⟳ Refresh sales</button>
                 </div>
               </div>
