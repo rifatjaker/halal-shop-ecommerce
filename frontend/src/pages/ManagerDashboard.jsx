@@ -476,7 +476,7 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
               ['is_new', '🆕 New'],
               ['is_popular', '⭐ Popular'],
               ['is_ramadan', '🌙 Ramadan'],
-              ['is_active', '✅ Active (visible on EC + POS)'],
+              ['is_active', 'Active (visible on EC + POS)'],
             ].map(([k, label]) => (
               <label key={k} className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-600">
                 <input type="checkbox" checked={f[k]} onChange={set(k)} className="h-4 w-4 accent-emerald-500" />
