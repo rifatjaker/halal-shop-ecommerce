@@ -140,7 +140,8 @@ const PRINT_CSS = `
   /* tables */
   .stock-table { font-size: 8.5pt !important; }
   .stock-table thead { display: table-header-group !important; }   /* repeat header on every page */
-  .stock-table tfoot { display: table-footer-group !important; }
+  /* Show totals at the end of the report, rather than repeating on every page. */
+  .stock-table tfoot { display: table-row-group !important; }
   .stock-table tr    { break-inside: avoid; page-break-inside: avoid; }
   .stock-table th, .stock-table td { padding: 1.1mm 1.5mm !important; }
   .stock-table thead th {
@@ -149,6 +150,8 @@ const PRINT_CSS = `
   }
   .stock-table tbody tr:nth-child(even) td { background: #f6f6f6 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .stock-table .stock-noprint-col { display: none !important; }
+  .stock-item-table th:last-child,
+  .stock-item-table td:last-child { display: none !important; }
   .stock-status { border: 1px solid #333 !important; border-radius: 0 !important; background: #fff !important; color: #000 !important; padding: 0 1mm !important; }
 
   .stock-print-foot { margin-top: 5mm !important; border-top: 1px solid #333 !important; padding-top: 2mm !important; font-size: 8pt !important; color: #000 !important; }
