@@ -16,6 +16,8 @@ import ManagerDashboard from "./pages/ManagerDashboard";
 import Returns from "./pages/Returns";
 import AdminLogin from "./pages/AdminLogin";
 import AdminHome from "./pages/AdminHome";
+import RestaurantMenu from "./pages/RestaurantMenu";
+import RestaurantDashboard from "./pages/RestaurantDashboard";
 import "./index.css";
 
 createRoot(document.getElementById("root")).render(
@@ -31,6 +33,8 @@ createRoot(document.getElementById("root")).render(
           <Route path="/pos/dashboard" element={<ManagerDashboard />} />
           {/* Product returns — manager-only (a customer brings goods back) */}
           <Route path="/pos/returns" element={<Returns />} />
+          <Route path="/restaurant/dashboard" element={<RestaurantDashboard />} />
+          <Route path="/restaurant/table/:token" element={<RestaurantMenu />} />
           {/* Ecommerce ADMIN panel — separate login system from the POS */}
           <Route path="/admin/login" element={<AdminLogin />} />
           <Route path="/admin" element={<AdminHome />} />

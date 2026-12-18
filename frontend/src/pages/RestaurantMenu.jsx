@@ -1,0 +1,122 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import { apiUrl } from '../base';
+
+const yen = (n) => '¥' + Math.round(n).toLocaleString('ja-JP');
+
+export default function RestaurantMenu() {
+  const { token } = useParams();
+  const [table, setTable] = useState(null);
+  const [items, setItems] = useState([]);
+  const [cart, setCart] = useState({});
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(apiUrl(`/api/restaurant/table/${encodeURIComponent(token)}`));
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || 'Table QR is invalid');
+        setTable(data.table);
+        setItems(data.items || []);
+      } catch (e) { setError(e.message); }
+    })();
+  }, [token]);
+
+  const cartItems = useMemo(() => items
+    .filter((item) => cart[item.id])
+    .map((item) => ({ ...item, qty: cart[item.id] })),
+  [items, cart]);
+  const total = cartItems.reduce((sum, item) => sum + item.price * item.qty, 0);
+
+  const changeQty = (item, delta) => setCart((prev) => {
+    const qty = Math.max(0, (prev[item.id] || 0) + delta);
+    const next = { ...prev };
+    if (qty) next[item.id] = qty;
+    else delete next[item.id];
+    return next;
+  });
+
+  const submitOrder = async () => {
+    if (!cartItems.length) return;
+    setSubmitting(true);
+    setError('');
+    setSuccess('');
+    try {
+      const res = await fetch(apiUrl('/api/restaurant/orders'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tableToken: token,
+          note,
+          items: cartItems.map((item) => ({ id: item.id, qty: item.qty })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Order failed');
+      setSuccess(`Order ${data.orderNo} sent to the kitchen.`);
+      setCart({});
+      setNote('');
+    } catch (e) { setError(e.message); }
+    finally { setSubmitting(false); }
+  };
+
+  if (error && !table) return <div className="grid min-h-screen place-items-center bg-slate-100 p-6 text-center font-bold text-red-600">{error}</div>;
+  if (!table) return <div className="grid min-h-screen place-items-center bg-slate-100 text-slate-500">Loading table menu...</div>;
+
+  return (
+    <main className="min-h-screen bg-orange-50 pb-28">
+      <header className="sticky top-0 z-20 border-b border-orange-100 bg-white/95 px-4 py-4 shadow-sm backdrop-blur">
+        <div className="mx-auto max-w-3xl">
+          <div className="text-xl font-black text-slate-900">Nagoya Cravings Restaurant</div>
+          <div className="mt-1 text-sm font-bold text-orange-600">Table {table.table_number}</div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-3xl p-4">
+        {error && <div className="mb-3 rounded-xl bg-red-50 p-3 text-sm font-bold text-red-700">{error}</div>}
+        {success && <div className="mb-3 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700">{success}</div>}
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {items.map((item) => (
+            <article key={item.id} className="rounded-2xl border border-orange-100 bg-white p-4 shadow-sm">
+              <div className="font-black text-slate-800">{item.name}</div>
+              {item.name_jp && <div className="text-xs text-slate-400">{item.name_jp}</div>}
+              {item.description && <div className="mt-2 text-xs text-slate-500">{item.description}</div>}
+              <div className="mt-3 flex items-center justify-between">
+                <div className="font-black text-orange-600">{yen(item.price)}</div>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => changeQty(item, -1)} className="h-8 w-8 rounded-full bg-slate-100 font-black">−</button>
+                  <span className="w-5 text-center font-bold">{cart[item.id] || 0}</span>
+                  <button onClick={() => changeQty(item, 1)} className="h-8 w-8 rounded-full bg-orange-500 font-black text-white">+</button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+
+        <label className="mt-5 block">
+          <span className="text-xs font-black text-slate-600">Kitchen note (optional)</span>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 p-3" rows={3} />
+        </label>
+      </div>
+
+      {cartItems.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 border-t border-orange-100 bg-white p-3 shadow-[0_-8px_30px_rgba(0,0,0,.12)]">
+          <div className="mx-auto flex max-w-3xl items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold text-slate-500">{cartItems.reduce((sum, item) => sum + item.qty, 0)} item(s)</div>
+              <div className="text-xl font-black text-slate-900">{yen(total)}</div>
+            </div>
+            <button onClick={submitOrder} disabled={submitting} className="rounded-xl bg-orange-600 px-6 py-3 text-sm font-black text-white disabled:opacity-50">
+              {submitting ? 'Sending...' : 'Send order'}
+            </button>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}

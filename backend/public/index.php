@@ -992,4 +992,192 @@ if ($method === 'POST' && ($path === '/api/admin/media/upload'
     ]);
 }
 
+/* ========================= Restaurant ordering ========================= */
+$restaurantPosClaims = null;
+$restaurantPosToken = bearer_token();
+if ($restaurantPosToken) {
+    try { $restaurantPosClaims = Jwt::verify($restaurantPosToken, $cfg['audiences']['pos']); }
+    catch (RuntimeException $e) { $restaurantPosClaims = null; }
+}
+$requireRestaurantStaff = function(bool $managerOnly = false) use (&$restaurantPosClaims): array {
+    if (!$restaurantPosClaims) json_out(401, ['error' => 'auth', 'message' => 'Restaurant staff login required']);
+    if ($managerOnly && !in_array($restaurantPosClaims['role'] ?? '', ['manager', 'admin'], true)) {
+        json_out(403, ['error' => 'forbidden', 'message' => 'Manager permission required']);
+    }
+    return $restaurantPosClaims;
+};
+
+if ($method === 'GET' && $path === '/api/restaurant/menu') {
+    $rows = Db::pdo()->query("SELECT id,name,name_jp,description,price,image_url,category FROM restaurant_menu_items WHERE is_available=1 ORDER BY sort_order ASC,name ASC")->fetchAll();
+    foreach ($rows as &$row) $row['price'] = (float)$row['price'];
+    json_out(200, ['items' => $rows]);
+}
+
+if ($method === 'GET' && preg_match('#^/api/restaurant/table/(.+)$#', $path, $tm)) {
+    $token = urldecode($tm[1]);
+    $stmt = Db::pdo()->prepare("SELECT id,table_number,qr_token,is_active FROM restaurant_tables WHERE qr_token=?");
+    $stmt->execute([$token]);
+    $table = $stmt->fetch();
+    if (!$table || !(bool)$table['is_active']) json_out(404, ['error' => 'not_found', 'message' => 'Table not found']);
+    $items = Db::pdo()->query("SELECT id,name,name_jp,description,price,image_url,category FROM restaurant_menu_items WHERE is_available=1 ORDER BY sort_order ASC,name ASC")->fetchAll();
+    foreach ($items as &$item) $item['price'] = (float)$item['price'];
+    json_out(200, ['table' => $table, 'items' => $items]);
+}
+
+if ($method === 'POST' && $path === '/api/restaurant/orders') {
+    $body = json_body();
+    $tableToken = trim((string)($body['tableToken'] ?? ''));
+    $items = is_array($body['items'] ?? null) ? $body['items'] : [];
+    if ($tableToken === '' || !$items) json_out(422, ['error' => 'validation', 'message' => 'Table and cart items are required']);
+
+    $stmt = Db::pdo()->prepare("SELECT id,table_number,is_active FROM restaurant_tables WHERE qr_token=?");
+    $stmt->execute([$tableToken]);
+    $table = $stmt->fetch();
+    if (!$table || !(bool)$table['is_active']) json_out(404, ['error' => 'not_found', 'message' => 'Table not found']);
+
+    $pdo = Db::pdo();
+    $pdo->beginTransaction();
+    try {
+        $subtotal = 0.0;
+        $lines = [];
+        $menuStmt = $pdo->prepare("SELECT id,name,price,is_available FROM restaurant_menu_items WHERE id=?");
+        foreach ($items as $input) {
+            $id = (int)($input['id'] ?? 0);
+            $qty = (int)($input['qty'] ?? 0);
+            if ($id <= 0 || $qty <= 0) throw new RuntimeException('Invalid cart item');
+            $menuStmt->execute([$id]);
+            $menu = $menuStmt->fetch();
+            if (!$menu || !(bool)$menu['is_available']) throw new RuntimeException('Menu item unavailable');
+            $price = (float)$menu['price'];
+            $subtotal += $price * $qty;
+            $lines[] = ['id' => $id, 'name' => $menu['name'], 'price' => $price, 'qty' => $qty];
+        }
+        $orderNo = 'R-' . date('Ymd') . '-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
+        $insert = $pdo->prepare("INSERT INTO restaurant_orders (table_id,order_no,customer_note,subtotal,status) VALUES (?,?,?,?, 'new')");
+        $insert->execute([(int)$table['id'], $orderNo, trim((string)($body['note'] ?? '')) ?: null, $subtotal]);
+        $orderId = (int)$pdo->lastInsertId();
+        $itemInsert = $pdo->prepare("INSERT INTO restaurant_order_items (order_id,menu_item_id,name,unit_price,qty,line_total) VALUES (?,?,?,?,?,?)");
+        foreach ($lines as $line) {
+            $itemInsert->execute([$orderId, $line['id'], $line['name'], $line['price'], $line['qty'], $line['price'] * $line['qty']]);
+        }
+        $pdo->commit();
+        json_out(201, ['orderNo' => $orderNo, 'tableNumber' => $table['table_number'], 'subtotal' => $subtotal]);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        json_out(422, ['error' => 'validation', 'message' => $e->getMessage()]);
+    }
+}
+
+if ($method === 'GET' && $path === '/api/restaurant/orders') {
+    $requireRestaurantStaff();
+    $status = trim((string)($_GET['status'] ?? ''));
+    $sql = "SELECT o.*,t.table_number FROM restaurant_orders o JOIN restaurant_tables t ON t.id=o.table_id";
+    $params = [];
+    if ($status !== '') { $sql .= " WHERE o.status=?"; $params[] = $status; }
+    $sql .= " ORDER BY o.created_at DESC";
+    $stmt = Db::pdo()->prepare($sql);
+    $stmt->execute($params);
+    $orders = $stmt->fetchAll();
+    $itemStmt = Db::pdo()->prepare("SELECT name,qty,unit_price,line_total FROM restaurant_order_items WHERE order_id=?");
+    foreach ($orders as &$order) {
+        $itemStmt->execute([(int)$order['id']]);
+        $order['items'] = $itemStmt->fetchAll();
+        $order['subtotal'] = (float)$order['subtotal'];
+    }
+    json_out(200, ['orders' => $orders]);
+}
+
+if ($method === 'PATCH' && preg_match('#^/api/restaurant/orders/([0-9]+)/status$#', $path, $sm)) {
+    $requireRestaurantStaff();
+    $status = trim((string)(json_body()['status'] ?? ''));
+    if (!in_array($status, ['new','preparing','ready','served','cancelled','checked_out'], true)) {
+        json_out(422, ['error' => 'validation', 'message' => 'Invalid status']);
+    }
+    $stmt = Db::pdo()->prepare("UPDATE restaurant_orders SET status=? WHERE id=?");
+    $stmt->execute([$status, (int)$sm[1]]);
+    json_out(200, ['ok' => true]);
+}
+
+if ($method === 'POST' && preg_match('#^/api/restaurant/orders/([0-9]+)/checkout$#', $path, $cm)) {
+    $requireRestaurantStaff();
+    $body = json_body();
+    $payment = trim((string)($body['paymentMethod'] ?? 'cash'));
+    $stmt = Db::pdo()->prepare("UPDATE restaurant_orders SET status='checked_out',payment_method=?,checked_out_at=CURRENT_TIMESTAMP WHERE id=?");
+    $stmt->execute([$payment, (int)$cm[1]]);
+    json_out(200, ['ok' => true]);
+}
+
+if ($method === 'GET' && $path === '/api/restaurant/tables') {
+    $requireRestaurantStaff();
+    $rows = Db::pdo()->query("SELECT id,table_number,qr_token,is_active FROM restaurant_tables ORDER BY CAST(table_number AS UNSIGNED),table_number")->fetchAll();
+    json_out(200, ['tables' => $rows]);
+}
+
+if ($method === 'POST' && $path === '/api/restaurant/tables') {
+    $requireRestaurantStaff(true);
+    $body = json_body();
+    $number = trim((string)($body['tableNumber'] ?? ''));
+    if ($number === '') json_out(422, ['error' => 'validation', 'message' => 'Table number required']);
+    $token = sprintf('%04x%04x-%04x-%04x-%04x-%04x%04x%04x',
+        random_int(0,0xffff),random_int(0,0xffff),random_int(0,0xffff),
+        random_int(0,0xffff),random_int(0,0xffff),random_int(0,0xffff),
+        random_int(0,0xffff),random_int(0,0xffff));
+    try {
+        $stmt = Db::pdo()->prepare("INSERT INTO restaurant_tables (table_number,qr_token) VALUES (?,?)");
+        $stmt->execute([$number,$token]);
+        json_out(201, ['id' => (int)Db::pdo()->lastInsertId(), 'tableNumber' => $number, 'qrToken' => $token]);
+    } catch (PDOException $e) { json_out(422, ['error' => 'validation', 'message' => 'Table number or QR token already exists']); }
+}
+
+if ($method === 'DELETE' && preg_match('#^/api/restaurant/tables/([0-9]+)$#', $path, $tm)) {
+    $requireRestaurantStaff(true);
+    Db::pdo()->prepare("DELETE FROM restaurant_tables WHERE id=?")->execute([(int)$tm[1]]);
+    json_out(200, ['ok' => true]);
+}
+
+if ($method === 'GET' && $path === '/api/restaurant/menu/manage') {
+    $requireRestaurantStaff();
+    $rows = Db::pdo()->query("SELECT * FROM restaurant_menu_items ORDER BY sort_order ASC,name ASC")->fetchAll();
+    foreach ($rows as &$row) $row['price'] = (float)$row['price'];
+    json_out(200, ['items' => $rows]);
+}
+
+if ($method === 'POST' && $path === '/api/restaurant/menu/manage') {
+    $requireRestaurantStaff(true);
+    $b = json_body();
+    $name = trim((string)($b['name'] ?? ''));
+    $price = (float)($b['price'] ?? 0);
+    if ($name === '' || $price < 0) json_out(422, ['error' => 'validation', 'message' => 'Name and valid price required']);
+    $stmt = Db::pdo()->prepare("INSERT INTO restaurant_menu_items (name,name_jp,description,price,image_url,category,is_available,sort_order) VALUES (?,?,?,?,?,?,?,?)");
+    $stmt->execute([$name,trim((string)($b['nameJp'] ?? '')) ?: null,trim((string)($b['description'] ?? '')) ?: null,$price,trim((string)($b['imageUrl'] ?? '')) ?: null,trim((string)($b['category'] ?? '')) ?: null,(int)($b['isAvailable'] ?? 1),(int)($b['sortOrder'] ?? 0)]);
+    json_out(201, ['id' => (int)Db::pdo()->lastInsertId()]);
+}
+
+if ($method === 'PATCH' && preg_match('#^/api/restaurant/menu/manage/([0-9]+)$#', $path, $mm)) {
+    $requireRestaurantStaff(true);
+    $b = json_body();
+    $name = trim((string)($b['name'] ?? ''));
+    $price = (float)($b['price'] ?? -1);
+    if ($name === '' || $price < 0) json_out(422, ['error' => 'validation', 'message' => 'Name and valid price required']);
+    $stmt = Db::pdo()->prepare("UPDATE restaurant_menu_items SET name=?,name_jp=?,description=?,price=?,image_url=?,category=?,is_available=?,sort_order=? WHERE id=?");
+    $stmt->execute([
+        $name,
+        trim((string)($b['nameJp'] ?? '')) ?: null,
+        trim((string)($b['description'] ?? '')) ?: null,
+        $price,
+        trim((string)($b['imageUrl'] ?? '')) ?: null,
+        trim((string)($b['category'] ?? '')) ?: null,
+        (int)($b['isAvailable'] ?? 1),
+        (int)($b['sortOrder'] ?? 0),
+        (int)$mm[1],
+    ]);
+    json_out(200, ['ok' => true]);
+}
+
+if ($method === 'DELETE' && preg_match('#^/api/restaurant/menu/manage/([0-9]+)$#', $path, $mm)) {
+    $requireRestaurantStaff(true);
+    Db::pdo()->prepare("DELETE FROM restaurant_menu_items WHERE id=?")->execute([(int)$mm[1]]);
+    json_out(200, ['ok' => true]);
+}
+
 json_out(404, ['error' => 'not_found', 'path' => $path]);

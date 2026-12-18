@@ -847,6 +847,10 @@ function DashboardInner() {
                 className="flex items-center gap-2 rounded-xl bg-sky-700 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-sky-800 active:scale-95">
                 🖨️ Printer & drawer
               </button>
+              <button onClick={() => nav('/restaurant/dashboard')}
+                className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-orange-500 to-red-500 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:from-orange-600 hover:to-red-600 active:scale-95">
+                🍽️ Restaurant dashboard
+              </button>
               <button onClick={() => nav('/pos')}
                 className="flex items-center gap-2 rounded-xl bg-slate-800 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:bg-slate-700 active:scale-95">
                 🧾 Open register
