@@ -95,6 +95,15 @@ export default function RestaurantDashboard() {
   };
 
   const activeOrders = useMemo(() => orders.filter((o) => o.status !== 'checked_out' && o.status !== 'cancelled'), [orders]);
+  const today = new Date().toDateString();
+  const todayRevenue = useMemo(() => orders
+    .filter((o) => o.status === 'checked_out' && o.checked_out_at && new Date(o.checked_out_at).toDateString() === today)
+    .reduce((sum, o) => sum + Number(o.subtotal || 0), 0), [orders, today]);
+  const todayOrderCount = useMemo(() => orders
+    .filter((o) => o.status === 'checked_out' && o.checked_out_at && new Date(o.checked_out_at).toDateString() === today)
+    .length, [orders, today]);
+  const occupiedTables = useMemo(() => new Set(activeOrders.map((o) => o.table_id)).size, [activeOrders]);
+  const availableMenu = useMemo(() => menu.filter((item) => item.is_available).length, [menu]);
   const qrUrl = (token) => {
     const base = window.location.origin + (BASENAME || '');
     return `${base}/restaurant/table/${encodeURIComponent(token)}`;
@@ -106,18 +115,18 @@ export default function RestaurantDashboard() {
   };
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white">
-      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-white/10 bg-slate-950/95 px-4 py-3 backdrop-blur">
+    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,_rgba(249,115,22,.18),_transparent_35%),linear-gradient(135deg,#09090b,#17130f)] text-white">
+      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-orange-300/15 bg-slate-950/85 px-4 py-3 backdrop-blur">
         <div>
-          <div className="text-lg font-black">Nagoya Restaurant Dashboard</div>
+          <div className="text-xl font-black tracking-tight">Nagoya Restaurant <span className="text-orange-400">Command Center</span></div>
           <div className="text-[11px] text-slate-400">{auth.name} · {auth.role}</div>
         </div>
-        <button onClick={() => nav('/pos/dashboard')} className="ml-auto rounded-lg border border-white/15 px-3 py-2 text-xs font-bold">POS dashboard</button>
+        <button onClick={() => nav('/pos/dashboard')} className="ml-auto rounded-xl border border-orange-300/30 bg-white/5 px-3 py-2 text-xs font-bold transition hover:bg-white/10">← POS dashboard</button>
       </header>
 
       <nav className="flex gap-2 border-b border-white/10 px-4 py-3">
         {['orders', ...(manager ? ['tables', 'menu'] : [])].map((name) => (
-          <button key={name} onClick={() => setTab(name)} className={`rounded-lg px-4 py-2 text-xs font-black capitalize ${tab === name ? 'bg-orange-500 text-white' : 'bg-white/10 text-slate-300'}`}>{name}</button>
+          <button key={name} onClick={() => setTab(name)} className={`rounded-xl px-5 py-2.5 text-xs font-black capitalize transition ${tab === name ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-lg shadow-orange-950/40' : 'bg-white/10 text-slate-300 hover:bg-white/15'}`}>{name}</button>
         ))}
       </nav>
 
@@ -125,13 +134,33 @@ export default function RestaurantDashboard() {
 
       {tab === 'orders' && (
         <div className="p-4">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            {[
+              { icon: '🍽️', label: 'Active orders', value: activeOrders.length, cls: 'from-orange-500 to-red-500' },
+              { icon: '🪑', label: 'Tables occupied', value: occupiedTables, cls: 'from-violet-500 to-indigo-600' },
+              { icon: '🧾', label: "Today's orders", value: todayOrderCount, cls: 'from-sky-500 to-blue-600' },
+              { icon: '💰', label: "Today's revenue", value: yen(todayRevenue), cls: 'from-emerald-500 to-teal-600' },
+              { icon: '🍜', label: 'Available menu', value: availableMenu, cls: 'from-amber-400 to-orange-500' },
+            ].map((card) => (
+              <div key={card.label} className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${card.cls} p-4 shadow-xl shadow-black/20`}>
+                <div className="absolute -right-4 -top-5 text-7xl opacity-10">{card.icon}</div>
+                <div className="text-2xl">{card.icon}</div>
+                <div className="mt-2 text-[10px] font-black uppercase tracking-[.18em] text-white/75">{card.label}</div>
+                <div className="mt-1 text-2xl font-black tabular-nums text-white">{card.value}</div>
+              </div>
+            ))}
+          </section>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {STATUSES.filter((s) => s !== 'checked_out').map((status) => (
-              <section key={status} className="rounded-2xl border border-white/10 bg-slate-900 p-3">
-                <h2 className="mb-3 text-xs font-black uppercase tracking-wide text-orange-300">{status} ({activeOrders.filter(o => o.status === status).length})</h2>
+              <section key={status} className="min-h-64 rounded-2xl border border-white/10 bg-slate-950/70 p-3 shadow-xl shadow-black/20 backdrop-blur">
+                <h2 className="mb-3 flex items-center justify-between text-xs font-black uppercase tracking-[.16em] text-orange-300">
+                  <span>{status}</span>
+                  <span className="rounded-full bg-orange-500/20 px-2 py-1 text-white">{activeOrders.filter(o => o.status === status).length}</span>
+                </h2>
                 <div className="space-y-3">
                   {activeOrders.filter(o => o.status === status).map((order) => (
-                    <article key={order.id} className="rounded-xl bg-white p-3 text-slate-900">
+                    <article key={order.id} className="rounded-xl border-l-4 border-orange-500 bg-white p-3 text-slate-900 shadow-lg">
                       <div className="flex items-center justify-between">
                         <b>Table {order.table_number}</b>
                         <span className="text-[10px] text-slate-400">{order.order_no}</span>
