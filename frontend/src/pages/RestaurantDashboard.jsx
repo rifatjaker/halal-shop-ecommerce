@@ -20,8 +20,9 @@ export default function RestaurantDashboard() {
   const [error, setError] = useState('');
   const [toast, setToast] = useState(null);
   const [tableNumber, setTableNumber] = useState('');
-  const [menuForm, setMenuForm] = useState({ name: '', nameJp: '', description: '', price: '', category: '', isAvailable: true });
+  const [menuForm, setMenuForm] = useState({ name: '', nameJp: '', description: '', price: '', category: '', imageUrl: '', isAvailable: true });
   const [editingMenuId, setEditingMenuId] = useState(null);
+  const [imageUploading, setImageUploading] = useState(false);
 
   const manager = auth?.role === 'manager' || auth?.role === 'admin';
 
@@ -138,10 +139,27 @@ export default function RestaurantDashboard() {
     }, editingMenuId ? 'Menu item updated successfully.' : 'Menu item added successfully.');
     if (!ok) return;
     setEditingMenuId(null);
-    setMenuForm({ name: '', nameJp: '', description: '', price: '', category: '', isAvailable: true });
+    setMenuForm({ name: '', nameJp: '', description: '', price: '', category: '', imageUrl: '', isAvailable: true });
   };
 
   const deleteMenu = (id) => action(`/api/restaurant/menu/manage/${id}`, { method: 'DELETE' }, 'Menu item deleted successfully.');
+  const uploadMenuImage = async (file) => {
+    if (!file) return;
+    setImageUploading(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await posFetch('/api/pos/admin/media/upload?type=restaurant', { method: 'POST', body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Image upload failed');
+      setMenuForm((current) => ({ ...current, imageUrl: data.url }));
+      showToast('Menu image uploaded successfully.');
+    } catch (e) {
+      showToast(e.message || 'Image upload failed', 'error');
+    } finally {
+      setImageUploading(false);
+    }
+  };
   const editMenu = (item) => {
     setEditingMenuId(item.id);
     setMenuForm({
@@ -150,6 +168,7 @@ export default function RestaurantDashboard() {
       description: item.description || '',
       price: String(item.price ?? ''),
       category: item.category || '',
+      imageUrl: item.image_url || '',
       isAvailable: !!item.is_available,
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -534,6 +553,15 @@ export default function RestaurantDashboard() {
                     </div>
                   </label>
                 ))}
+                <label className="block rounded-xl border border-dashed border-orange-300 bg-orange-50 p-3 text-[11px] font-black text-slate-600">
+                  <span className="mb-2 flex items-center gap-2 text-sm">🖼️ Menu item image</span>
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(e) => uploadMenuImage(e.target.files?.[0])}
+                    className="block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-orange-500 file:px-3 file:py-2 file:text-xs file:font-black file:text-white" />
+                  {imageUploading && <div className="mt-2 text-orange-700">Uploading image...</div>}
+                  {menuForm.imageUrl && (
+                    <img src={menuForm.imageUrl.startsWith('/') ? `${import.meta.env.BASE_URL.replace(/\/$/, '')}${menuForm.imageUrl}` : menuForm.imageUrl} alt="Menu preview" className="mt-3 h-32 w-full rounded-lg object-cover" />
+                  )}
+                </label>
                 <label className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs font-black text-emerald-800">
                   <input type="checkbox" checked={menuForm.isAvailable} onChange={(e) => setMenuForm({ ...menuForm, isAvailable: e.target.checked })} className="h-4 w-4 accent-emerald-600" />
                   Available on QR menu
@@ -542,7 +570,7 @@ export default function RestaurantDashboard() {
                   {editingMenuId ? '💾 Save changes' : '＋ Add menu item'}
                 </button>
                 {editingMenuId && (
-                  <button onClick={() => { setEditingMenuId(null); setMenuForm({ name: '', nameJp: '', description: '', price: '', category: '', isAvailable: true }); }} className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-black text-slate-600">
+                  <button onClick={() => { setEditingMenuId(null); setMenuForm({ name: '', nameJp: '', description: '', price: '', category: '', imageUrl: '', isAvailable: true }); }} className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-black text-slate-600">
                     Cancel edit
                   </button>
                 )}
@@ -559,6 +587,7 @@ export default function RestaurantDashboard() {
               <div className="grid gap-3 xl:grid-cols-2">
                 {menu.map((item) => (
                   <article key={item.id} className={`rounded-2xl border p-4 shadow-lg ${editingMenuId === item.id ? 'border-orange-400 bg-orange-50' : 'border-white/10 bg-white'} text-slate-900`}>
+                    {item.image_url && <img src={item.image_url.startsWith('/') ? `${import.meta.env.BASE_URL.replace(/\/$/, '')}${item.image_url}` : item.image_url} alt={item.name} className="mb-3 h-36 w-full rounded-xl object-cover" />}
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="truncate text-base font-black">{item.name}</div>

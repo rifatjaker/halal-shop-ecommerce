@@ -115,6 +115,7 @@ export default function RestaurantMenu() {
           )}
           {items.map((item) => (
             <article key={item.id} className="rounded-2xl border border-orange-100 bg-white p-4 shadow-sm">
+              {item.image_url && <img src={apiUrl(item.image_url)} alt={item.name} className="mb-3 h-40 w-full rounded-xl object-cover" />}
               <div className="font-black text-slate-800">{item.name}</div>
               {item.name_jp && <div className="text-xs text-slate-400">{item.name_jp}</div>}
               {item.description && <div className="mt-2 text-xs text-slate-500">{item.description}</div>}

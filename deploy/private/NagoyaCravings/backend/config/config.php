@@ -43,6 +43,7 @@ return [
         'types' => [
             'products'   => ['dir' => 'uploads/products',   'url' => '/media/products'],
             'categories' => ['dir' => 'uploads/categories', 'url' => '/media/categories'],
+            'restaurant' => ['dir' => 'uploads/restaurant', 'url' => '/media/restaurant'],
         ],
     ],
     'cors' => array_filter(array_map('trim', explode(',', (string)Env::get('CORS_ORIGINS', '')))),
