@@ -23,6 +23,7 @@ export default function RestaurantDashboard() {
   const [menuForm, setMenuForm] = useState({ name: '', nameJp: '', description: '', price: '', category: '', imageUrl: '', isAvailable: true });
   const [editingMenuId, setEditingMenuId] = useState(null);
   const [imageUploading, setImageUploading] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   const manager = auth?.role === 'manager' || auth?.role === 'admin';
 
@@ -318,13 +319,27 @@ export default function RestaurantDashboard() {
           ← POS Dashboard
         </button>
         <button
-          onClick={() => { clearPosAuth(); nav('/pos/login'); }}
+          onClick={() => setConfirmLogout(true)}
           className="rounded-xl border border-red-400/30 bg-red-500/15 px-3 py-2 text-xs font-black text-red-200 transition hover:bg-red-500 hover:text-white"
           title="Logout"
         >
           ⏻ <span className="ml-1">Logout</span>
         </button>
       </header>
+
+      {confirmLogout && (
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-black/70 p-4" onMouseDown={(e) => e.target === e.currentTarget && setConfirmLogout(false)}>
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-center text-slate-900 shadow-2xl">
+            <div className="text-3xl">👋</div>
+            <h3 className="mt-2 text-sm font-black">End restaurant session?</h3>
+            <p className="mt-1 text-xs text-slate-500">You will be signed out of the restaurant dashboard.</p>
+            <div className="mt-5 flex justify-center gap-3">
+              <button onClick={() => setConfirmLogout(false)} className="rounded-xl border border-slate-300 px-5 py-2.5 text-xs font-bold text-slate-600">Cancel</button>
+              <button onClick={() => { clearPosAuth(); nav('/pos/login', { replace: true }); }} className="rounded-xl bg-red-600 px-5 py-2.5 text-xs font-black text-white">Logout</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <nav className="flex gap-2 border-b border-white/10 px-4 py-3">
         {['orders', 'bills', ...(manager ? ['tables', 'menu'] : [])].map((name) => (
