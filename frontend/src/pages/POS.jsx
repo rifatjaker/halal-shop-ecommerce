@@ -395,12 +395,6 @@ export default function POS() {
               </button>
             </>
           )}
-          <button
-            className="hidden rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 transition hover:border-amber-400/50 hover:bg-slate-700 hover:text-amber-300 md:block"
-            title="Day-end settlement (cash count & report)"
-          >
-            Close register
-          </button>
           {/* Pre-checkout review: physically count items with the customer */}
           <button
             onClick={() => {
