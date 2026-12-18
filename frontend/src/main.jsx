@@ -35,6 +35,7 @@ createRoot(document.getElementById("root")).render(
           <Route path="/pos/returns" element={<Returns />} />
           <Route path="/restaurant/dashboard" element={<RestaurantDashboard />} />
           <Route path="/restaurant/table/:token" element={<RestaurantMenu />} />
+          <Route path="/t/:token" element={<RestaurantMenu />} />
           {/* Ecommerce ADMIN panel — separate login system from the POS */}
           <Route path="/admin/login" element={<AdminLogin />} />
           <Route path="/admin" element={<AdminHome />} />

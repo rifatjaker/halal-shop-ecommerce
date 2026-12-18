@@ -100,7 +100,7 @@ export default function RestaurantDashboard() {
   };
   const printTableQr = (table) => {
     const url = qrUrl(table.qr_token);
-    const qrImage = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(url)}`;
+    const qrImage = qrImageUrl(table.qr_token, 500);
     const html = `<!doctype html><html><head><title>Table ${table.table_number} QR</title><style>
       @page { size: 60mm 60mm; margin: 3mm; }
       body { margin:0; font-family:Arial,sans-serif; text-align:center; color:#111; }
@@ -162,8 +162,10 @@ export default function RestaurantDashboard() {
   const qrUrl = (token) => {
     const base = window.location.origin + (BASENAME || '');
     const prefix = base.replace(/\/$/, '');
-    return `${prefix}/restaurant/table/${encodeURIComponent(token)}`;
+    return `${prefix}/t/${encodeURIComponent(token)}`;
   };
+  const qrImageUrl = (token, size = 400) =>
+    `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&ecc=M&margin=16&format=png&data=${encodeURIComponent(qrUrl(token))}`;
   const printOrder = (order) => {
     const html = `<html><head><title>Order ${order.order_no}</title><style>@page{margin:8mm}body{font-family:sans-serif;width:72mm}h2{margin:0}.line{border-top:1px dashed #000;margin:8px 0}td{padding:3px}</style></head><body><h2>Table ${order.table_number}</h2><div>Order ${order.order_no}</div><div>${new Date(order.created_at).toLocaleString()}</div><div class="line"></div><table width="100%">${order.items.map(i => `<tr><td>${i.qty} x ${i.name}</td><td align="right">${yen(i.line_total)}</td></tr>`).join('')}</table><div class="line"></div><b>Total ${yen(order.subtotal)}</b>${order.customer_note ? `<p>Note: ${order.customer_note}</p>` : ''}<script>print();</script></body></html>`;
     const win = window.open('', '_blank', 'width=420,height=700');
@@ -282,7 +284,7 @@ export default function RestaurantDashboard() {
             {tables.map((table) => (
               <article key={table.id} className="rounded-2xl bg-white p-4 text-slate-900">
                 <div className="text-lg font-black">Table {table.table_number}</div>
-                <img className="mx-auto mt-3 h-44 w-44" alt={`QR for table ${table.table_number}`} src={`https://api.qrserver.com/v1/create-qr-code/?size=176x176&data=${encodeURIComponent(qrUrl(table.qr_token))}`} />
+                <img className="mx-auto mt-3 h-44 w-44" alt={`QR for table ${table.table_number}`} src={qrImageUrl(table.qr_token, 400)} />
                 <div className="mt-2 break-all text-[10px] text-slate-500">{qrUrl(table.qr_token)}</div>
                 <div className="mt-2 text-center text-[10px] font-bold text-slate-500">📷 Scan with phone Camera — no QR app needed</div>
                 <div className="mt-3 flex gap-2">
