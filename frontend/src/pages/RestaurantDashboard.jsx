@@ -122,6 +122,13 @@ export default function RestaurantDashboard() {
           <div className="text-[11px] text-slate-400">{auth.name} · {auth.role}</div>
         </div>
         <button onClick={() => nav('/pos/dashboard')} className="ml-auto rounded-xl border border-orange-300/30 bg-white/5 px-3 py-2 text-xs font-bold transition hover:bg-white/10">← POS dashboard</button>
+        <button
+          onClick={() => { clearPosAuth(); nav('/pos/login'); }}
+          className="rounded-xl border border-red-400/30 bg-red-500/15 px-3 py-2 text-xs font-black text-red-200 transition hover:bg-red-500 hover:text-white"
+          title="Logout"
+        >
+          ⏻ <span className="ml-1">Logout</span>
+        </button>
       </header>
 
       <nav className="flex gap-2 border-b border-white/10 px-4 py-3">
