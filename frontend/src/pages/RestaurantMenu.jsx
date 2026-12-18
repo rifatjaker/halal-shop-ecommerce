@@ -41,7 +41,10 @@ export default function RestaurantMenu() {
   });
 
   const submitOrder = async () => {
-    if (!cartItems.length) return;
+    if (!cartItems.length && !note.trim()) {
+      setError(items.length ? 'Select a menu item or enter a kitchen note.' : 'No menu items are available. Please enter a kitchen note or ask staff.');
+      return;
+    }
     setSubmitting(true);
     setError('');
     setSuccess('');
@@ -84,6 +87,13 @@ export default function RestaurantMenu() {
         {success && <div className="mb-3 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-700">{success}</div>}
 
         <div className="grid gap-3 sm:grid-cols-2">
+          {items.length === 0 && (
+            <div className="sm:col-span-2 rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center shadow-sm">
+              <div className="text-4xl">🍽️</div>
+              <div className="mt-2 text-lg font-black text-amber-900">No menu has been added yet</div>
+              <div className="mt-1 text-sm font-bold text-amber-700">Please ask restaurant staff, or send a kitchen note below.</div>
+            </div>
+          )}
           {items.map((item) => (
             <article key={item.id} className="rounded-2xl border border-orange-100 bg-white p-4 shadow-sm">
               <div className="font-black text-slate-800">{item.name}</div>
@@ -107,12 +117,12 @@ export default function RestaurantMenu() {
         </label>
       </div>
 
-      {cartItems.length > 0 && (
+      {(cartItems.length > 0 || note.trim()) && (
         <div className="fixed inset-x-0 bottom-0 border-t border-orange-100 bg-white p-3 shadow-[0_-8px_30px_rgba(0,0,0,.12)]">
           <div className="mx-auto flex max-w-3xl items-center gap-3">
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-bold text-slate-500">{cartItems.reduce((sum, item) => sum + item.qty, 0)} item(s)</div>
-              <div className="text-xl font-black text-slate-900">{yen(total)}</div>
+              <div className="text-xs font-bold text-slate-500">{cartItems.length ? `${cartItems.reduce((sum, item) => sum + item.qty, 0)} item(s)` : 'Kitchen note request'}</div>
+              <div className="text-xl font-black text-slate-900">{cartItems.length ? yen(total) : 'Send note'}</div>
             </div>
             <button onClick={submitOrder} disabled={submitting} className="rounded-xl bg-orange-600 px-6 py-3 text-sm font-black text-white disabled:opacity-50">
               {submitting ? 'Sending...' : 'Send order'}

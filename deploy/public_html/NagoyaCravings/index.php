@@ -1044,7 +1044,9 @@ if ($method === 'POST' && $path === '/api/restaurant/orders') {
     $body = json_body();
     $tableToken = trim((string)($body['tableToken'] ?? ''));
     $items = is_array($body['items'] ?? null) ? $body['items'] : [];
-    if ($tableToken === '' || !$items) json_out(422, ['error' => 'validation', 'message' => 'Table and cart items are required']);
+    $note = trim((string)($body['note'] ?? ''));
+    if ($tableToken === '') json_out(422, ['error' => 'validation', 'message' => 'Table is required']);
+    if (!$items && $note === '') json_out(422, ['error' => 'validation', 'message' => 'Select a menu item or enter a kitchen note']);
 
     $stmt = Db::pdo()->prepare("SELECT id,table_number,is_active FROM restaurant_tables WHERE qr_token=?");
     $stmt->execute([$tableToken]);
