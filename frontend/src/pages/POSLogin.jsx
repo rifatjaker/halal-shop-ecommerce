@@ -60,9 +60,11 @@ export default function POSLogin() {
         // Cashiers open the register; manager/admin land on the
         // dashboard first (product management, stock alerts, …).
         const dest =
-          data.staff.role === 'manager' || data.staff.role === 'admin'
-            ? '/pos/dashboard'
-            : '/pos';
+          data.staff.role === 'restaurant_staff'
+            ? '/restaurant/dashboard'
+            : data.staff.role === 'manager' || data.staff.role === 'admin'
+              ? '/pos/dashboard'
+              : '/pos';
         nav(loc.state?.from || dest, { replace: true });
         return;
       }

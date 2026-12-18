@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS pos_staff (
   id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   staff_code    VARCHAR(32)  NOT NULL UNIQUE,           -- login ID, e.g. TANAKA
   full_name     VARCHAR(80)  NOT NULL,
-  role          ENUM('cashier','manager','admin') NOT NULL DEFAULT 'cashier',
+  role          ENUM('cashier','restaurant_staff','manager','admin') NOT NULL DEFAULT 'cashier',
   password_hash VARCHAR(255) NOT NULL,                  -- password_hash(PASSWORD_BCRYPT)
   is_active     TINYINT(1)   NOT NULL DEFAULT 1,
   created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS product_categories (
 -- POS staff (password '1234' — bcrypt hashed; change in production!)
 INSERT INTO pos_staff (staff_code, full_name, role, password_hash) VALUES
  ('TANAKA',  'Taro Tanaka', 'cashier', '$2y$12$5iBSRyU.4LQII0kutd1fruWjhaQQAwuF1PTBLnl507x06mv5LiaR2'),
- ('MANAGER', 'Hanako Sato', 'manager', '$2y$12$5iBSRyU.4LQII0kutd1fruWjhaQQAwuF1PTBLnl507x06mv5LiaR2')
+ ('MANAGER', 'Hanako Sato', 'manager', '$2y$12$5iBSRyU.4LQII0kutd1fruWjhaQQAwuF1PTBLnl507x06mv5LiaR2'),
+ ('ADMIN', 'POS Administrator', 'admin', '$2y$12$5iBSRyU.4LQII0kutd1fruWjhaQQAwuF1PTBLnl507x06mv5LiaR2')
 ON DUPLICATE KEY UPDATE full_name=VALUES(full_name);
 
 -- EC admin (admin@halalmart.jp / admin1234)

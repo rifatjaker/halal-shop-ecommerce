@@ -1211,4 +1211,69 @@ if ($method === 'DELETE' && preg_match('#^/api/restaurant/menu/manage/([0-9]+)$#
     json_out(200, ['ok' => true]);
 }
 
+/* ========================= POS staff user management ========================= */
+$requirePosAdmin = function() use (&$restaurantPosClaims): array {
+    if (!$restaurantPosClaims) json_out(401, ['error' => 'auth', 'message' => 'POS admin login required']);
+    if (($restaurantPosClaims['role'] ?? '') !== 'admin') {
+        json_out(403, ['error' => 'forbidden', 'message' => 'POS admin permission required']);
+    }
+    return $restaurantPosClaims;
+};
+
+if ($method === 'GET' && $path === '/api/pos/admin/users') {
+    $requirePosAdmin();
+    $rows = Db::pdo()->query("SELECT id,staff_code,full_name,role,is_active,created_at,updated_at FROM pos_staff ORDER BY role,staff_code")->fetchAll();
+    json_out(200, ['users' => $rows]);
+}
+
+if ($method === 'POST' && $path === '/api/pos/admin/users') {
+    $requirePosAdmin();
+    $b = json_body();
+    $code = strtoupper(trim((string)($b['staffCode'] ?? '')));
+    $name = trim((string)($b['fullName'] ?? ''));
+    $role = trim((string)($b['role'] ?? 'cashier'));
+    $password = (string)($b['password'] ?? '');
+    if (!preg_match('/^[A-Z0-9_-]{2,32}$/', $code)) json_out(422, ['error' => 'validation', 'message' => 'Staff ID must be 2-32 letters/numbers']);
+    if ($name === '') json_out(422, ['error' => 'validation', 'message' => 'Full name is required']);
+    if (!in_array($role, ['cashier','restaurant_staff','manager','admin'], true)) json_out(422, ['error' => 'validation', 'message' => 'Invalid role']);
+    if (strlen($password) < 4) json_out(422, ['error' => 'validation', 'message' => 'Password must be at least 4 characters']);
+    try {
+        $stmt = Db::pdo()->prepare("INSERT INTO pos_staff (staff_code,full_name,role,password_hash,is_active) VALUES (?,?,?,?,1)");
+        $stmt->execute([$code,$name,$role,password_hash($password,PASSWORD_BCRYPT)]);
+        json_out(201, ['id' => (int)Db::pdo()->lastInsertId()]);
+    } catch (PDOException $e) {
+        json_out(422, ['error' => 'validation', 'message' => 'Staff ID already exists']);
+    }
+}
+
+if ($method === 'PATCH' && preg_match('#^/api/pos/admin/users/([0-9]+)$#', $path, $um)) {
+    $requirePosAdmin();
+    $b = json_body();
+    $allowed = ['cashier','restaurant_staff','manager','admin'];
+    $role = trim((string)($b['role'] ?? ''));
+    $name = trim((string)($b['fullName'] ?? ''));
+    $password = (string)($b['password'] ?? '');
+    $isActive = array_key_exists('isActive', $b) ? (int)(bool)$b['isActive'] : null;
+    if ($role !== '' && !in_array($role, $allowed, true)) json_out(422, ['error' => 'validation', 'message' => 'Invalid role']);
+    if ($name !== '' && strlen($name) > 80) json_out(422, ['error' => 'validation', 'message' => 'Name is too long']);
+    if ($password !== '' && strlen($password) < 4) json_out(422, ['error' => 'validation', 'message' => 'Password must be at least 4 characters']);
+
+    $fields = [];
+    $params = [];
+    if ($name !== '') { $fields[] = 'full_name=?'; $params[] = $name; }
+    if ($role !== '') { $fields[] = 'role=?'; $params[] = $role; }
+    if ($isActive !== null) { $fields[] = 'is_active=?'; $params[] = $isActive; }
+    if ($password !== '') { $fields[] = 'password_hash=?'; $params[] = password_hash($password,PASSWORD_BCRYPT); }
+    if (!$fields) json_out(422, ['error' => 'validation', 'message' => 'Nothing to update']);
+    $params[] = (int)$um[1];
+    Db::pdo()->prepare('UPDATE pos_staff SET ' . implode(',', $fields) . ' WHERE id=?')->execute($params);
+    json_out(200, ['ok' => true]);
+}
+
+if ($method === 'DELETE' && preg_match('#^/api/pos/admin/users/([0-9]+)$#', $path, $um)) {
+    $requirePosAdmin();
+    Db::pdo()->prepare("DELETE FROM pos_staff WHERE id=?")->execute([(int)$um[1]]);
+    json_out(200, ['ok' => true]);
+}
+
 json_out(404, ['error' => 'not_found', 'path' => $path]);

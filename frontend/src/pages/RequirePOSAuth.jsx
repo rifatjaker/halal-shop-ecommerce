@@ -13,5 +13,8 @@ export default function RequirePOSAuth() {
   // TODO backend: on 401 from any /api/pos/* call, call clearPosAuth()
   // and redirect here (wire it in the API client).
   if (auth.token === 'expired') clearPosAuth();
+  if (auth.role === 'restaurant_staff') {
+    return <Navigate to="/restaurant/dashboard" replace />;
+  }
   return <POS />;
 }
