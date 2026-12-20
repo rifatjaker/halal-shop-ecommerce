@@ -6,7 +6,6 @@ import { img } from '../data/mockData'; // logo path → deploy base
 import StockReportModal from './StockReport';
 // POS staff session — separate JWT login, NOT the ecommerce admin auth
 import { getPosAuth, clearPosAuth, posFetch } from '../posAuth';
-import { drawerPayload, getPrinterSettings, receiptPayload, sendPrinterPayload } from '../lib/printerBridge';
 import '../pos.css'; // receipt modal animations + print rules
 
 /* ================================================================
@@ -327,21 +326,6 @@ export default function POS() {
       setPaid(receipt);
       setReview(false);
       clearCart();
-      const printerSettings = getPrinterSettings();
-      if (printerSettings.autoPrint) {
-        try {
-          await sendPrinterPayload(receiptPayload(receipt), printerSettings);
-        } catch (error) {
-          spinToast(error.message || 'Receipt print failed');
-        }
-      }
-      if (payMethod === 'cash' && printerSettings.autoOpenDrawer) {
-        try {
-          await sendPrinterPayload(drawerPayload(), printerSettings);
-        } catch (error) {
-          spinToast(error.message || 'Cash drawer open failed');
-        }
-      }
     } catch (e) {
       if (e?.authFailed) {
         clearPosAuth();
@@ -453,6 +437,13 @@ export default function POS() {
                 title="Manager dashboard (products, stock alerts)"
               >
                 📊 Dashboard
+              </button>
+              <button
+                onClick={() => nav('/pos/memos')}
+                className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 transition hover:border-sky-400/50 hover:text-sky-300"
+                title="Find and reprint previous POS memos"
+              >
+                🧾 Memos
               </button>
               <button
                 onClick={() => nav('/pos/returns')}

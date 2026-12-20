@@ -743,6 +743,102 @@ if ($method === 'POST' && $path === '/api/pos/sales') {
 /* GET /api/pos/sales/recent — recent sales (manager).
  * Used by the returns screen when the customer has no receipt:
  * the manager picks the sale by date/time instead of typing a code. */
+if ($method === 'GET' && $path === '/api/pos/sales/history') {
+    $token = bearer_token();
+    if (!$token) json_out(401, ['error' => 'auth', 'message' => 'Missing bearer token']);
+    try {
+        Jwt::verify($token, $cfg['audiences']['pos']);
+    } catch (RuntimeException $e) {
+        json_out(401, ['error' => 'auth', 'message' => 'Invalid token: ' . $e->getMessage()]);
+    }
+
+    $period = strtolower(trim((string)($_GET['period'] ?? 'today')));
+    $from = trim((string)($_GET['from'] ?? ''));
+    $to = trim((string)($_GET['to'] ?? ''));
+    $q = trim((string)($_GET['q'] ?? ''));
+    $limit = min(100, max(1, (int)($_GET['limit'] ?? 20)));
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $offset = ($page - 1) * $limit;
+
+    $where = [];
+    $args = [];
+    if ($period === 'today') {
+        $where[] = 'DATE(s.created_at) = CURDATE()';
+    } elseif ($period === 'yesterday') {
+        $where[] = 'DATE(s.created_at) = CURDATE() - INTERVAL 1 DAY';
+    } elseif ($period === 'custom') {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
+            json_out(422, ['error' => 'validation', 'message' => 'Valid from and to dates are required']);
+        }
+        $where[] = 'DATE(s.created_at) BETWEEN ? AND ?';
+        $args[] = $from;
+        $args[] = $to;
+    }
+    if ($q !== '') {
+        $where[] = '(s.receipt_no LIKE ? OR st.staff_code LIKE ? OR st.full_name LIKE ?)';
+        $like = '%' . $q . '%';
+        array_push($args, $like, $like, $like);
+    }
+
+    $countSql = 'SELECT COUNT(*) AS total FROM sales s LEFT JOIN pos_staff st ON st.id = s.staff_id';
+    if ($where) $countSql .= ' WHERE ' . implode(' AND ', $where);
+    $countSt = Db::pdo()->prepare($countSql);
+    $countSt->execute($args);
+    $total = (int)$countSt->fetch()['total'];
+
+    $sql = 'SELECT s.id, s.receipt_no, s.total, s.tax_incl, s.deposit, s.change_given,
+                   s.payment_method, s.created_at, st.staff_code AS staff_code,
+                   (SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id) AS line_count
+              FROM sales s
+         LEFT JOIN pos_staff st ON st.id = s.staff_id';
+    if ($where) $sql .= ' WHERE ' . implode(' AND ', $where);
+    $sql .= ' ORDER BY s.created_at DESC, s.id DESC LIMIT ' . $limit . ' OFFSET ' . $offset;
+    $st = Db::pdo()->prepare($sql);
+    $st->execute($args);
+    json_out(200, [
+        'sales' => $st->fetchAll(),
+        'pagination' => [
+            'page' => $page,
+            'pageSize' => $limit,
+            'total' => $total,
+            'totalPages' => (int)ceil($total / $limit),
+        ],
+    ]);
+}
+
+if ($method === 'GET' && preg_match('#^/api/pos/sales/history/(\d+)$#', $path, $m)) {
+    $token = bearer_token();
+    if (!$token) json_out(401, ['error' => 'auth', 'message' => 'Missing bearer token']);
+    try {
+        Jwt::verify($token, $cfg['audiences']['pos']);
+    } catch (RuntimeException $e) {
+        json_out(401, ['error' => 'auth', 'message' => 'Invalid token: ' . $e->getMessage()]);
+    }
+
+    $saleId = (int)$m[1];
+    $st = Db::pdo()->prepare(
+        'SELECT s.id, s.receipt_no, s.payment_method, s.total, s.tax_incl, s.deposit,
+                s.change_given, s.created_at, st.staff_code AS staff_code
+           FROM sales s
+      LEFT JOIN pos_staff st ON st.id = s.staff_id
+          WHERE s.id = ?
+          LIMIT 1'
+    );
+    $st->execute([$saleId]);
+    $sale = $st->fetch();
+    if (!$sale) json_out(404, ['error' => 'not_found', 'message' => 'Sale not found']);
+
+    $st = Db::pdo()->prepare(
+        'SELECT si.id, si.qty, si.unit_price, p.name, p.name_jp
+           FROM sale_items si
+      LEFT JOIN products p ON p.id = si.product_id
+          WHERE si.sale_id = ?
+       ORDER BY si.id'
+    );
+    $st->execute([$saleId]);
+    json_out(200, ['sale' => $sale, 'items' => $st->fetchAll()]);
+}
+
 if ($method === 'GET' && $path === '/api/pos/sales/recent') {
     require_manager($cfg);
     $limit = min(50, max(1, (int)($_GET['limit'] ?? 15)));

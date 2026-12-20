@@ -14,6 +14,7 @@ import SIGNIN_POS from "./pages/POSLogin";
 import RequirePOSAuth from "./pages/RequirePOSAuth";
 import ManagerDashboard from "./pages/ManagerDashboard";
 import Returns from "./pages/Returns";
+import MemoHistory from "./pages/MemoHistory";
 import AdminLogin from "./pages/AdminLogin";
 import AdminHome from "./pages/AdminHome";
 import RestaurantMenu from "./pages/RestaurantMenu";
@@ -33,6 +34,8 @@ createRoot(document.getElementById("root")).render(
           <Route path="/pos/dashboard" element={<ManagerDashboard />} />
           {/* Product returns — manager-only (a customer brings goods back) */}
           <Route path="/pos/returns" element={<Returns />} />
+          {/* Previous POS memo lookup and reprint */}
+          <Route path="/pos/memos" element={<MemoHistory />} />
           <Route path="/restaurant/dashboard" element={<RestaurantDashboard />} />
           <Route path="/restaurant/table/:token" element={<RestaurantMenu />} />
           <Route path="/t/:token" element={<RestaurantMenu />} />

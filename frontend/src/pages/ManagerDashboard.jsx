@@ -5,7 +5,6 @@ import { img } from '../data/mockData'; // logo path → deploy base
 import JsBarcode from 'jsbarcode'; // barcode label printing
 // Stock report — full-screen overlay with its own A4 print stylesheet
 import StockReportModal from './StockReport';
-import PrinterSetup from '../components/PrinterSetup';
 import UserManagement from '../components/UserManagement';
 // Manager session = POS staff JWT (role manager/admin) — same login
 // system as the register, but the landing page is this dashboard.
@@ -585,7 +584,6 @@ function DashboardInner() {
   const [restock, setRestock] = useState({}); // {productId: qty}
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [stockReport, setStockReport] = useState(false); // stock report overlay
-  const [printerSetup, setPrinterSetup] = useState(false);
   const [userManagement, setUserManagement] = useState(false);
 
   const loadAll = useCallback(async () => {
@@ -958,8 +956,8 @@ function DashboardInner() {
                 <div className="flex flex-wrap gap-2">
                   <button onClick={() => setFormTarget('new')} className="rounded-xl bg-brand px-3 py-2.5 text-xs font-black text-white shadow-sm">＋ Add product</button>
                   <button onClick={() => nav('/pos/returns')} className="rounded-xl bg-amber-500 px-3 py-2.5 text-xs font-black text-white shadow-sm">↩️ Returns</button>
+                  <button onClick={() => nav('/pos/memos')} className="rounded-xl bg-sky-700 px-3 py-2.5 text-xs font-black text-white shadow-sm">🧾 Memos</button>
                   <button onClick={() => setStockReport(true)} className="rounded-xl bg-slate-800 px-3 py-2.5 text-xs font-black text-white shadow-sm">📦 Stock report</button>
-                  <button onClick={() => setPrinterSetup(true)} className="rounded-xl bg-sky-700 px-3 py-2.5 text-xs font-black text-white shadow-sm">🖨️ Printer</button>
                   <button onClick={() => nav('/pos')} className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-white px-3 py-2.5 text-xs font-black text-emerald-800 shadow-sm">
                     <span aria-hidden>🧾</span> Open register
                   </button>
@@ -1499,7 +1497,6 @@ function DashboardInner() {
       {stockReport && (
         <StockReportModal open onClose={() => setStockReport(false)} />
       )}
-      <PrinterSetup open={printerSetup} onClose={() => setPrinterSetup(false)} />
       {staff?.role === 'admin' && (
         <UserManagement open={userManagement} onClose={() => setUserManagement(false)} />
       )}

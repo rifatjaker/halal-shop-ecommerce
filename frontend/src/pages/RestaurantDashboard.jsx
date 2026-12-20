@@ -24,8 +24,21 @@ export default function RestaurantDashboard() {
   const [editingMenuId, setEditingMenuId] = useState(null);
   const [imageUploading, setImageUploading] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [menuSearch, setMenuSearch] = useState('');
+  const [summaryDetail, setSummaryDetail] = useState(null);
 
   const manager = auth?.role === 'manager' || auth?.role === 'admin';
+  const filteredMenu = useMemo(() => {
+    const term = menuSearch.trim().toLowerCase();
+    if (!term) return menu;
+    return menu.filter((item) => [
+      item.name,
+      item.name_jp,
+      item.description,
+      item.category,
+      item.price,
+    ].some((value) => String(value ?? '').toLowerCase().includes(term)));
+  }, [menu, menuSearch]);
 
   const load = useCallback(async () => {
     setError('');
@@ -53,6 +66,15 @@ export default function RestaurantDashboard() {
     const timeout = setTimeout(() => setToast(null), 2600);
     return () => clearTimeout(timeout);
   }, [toast]);
+
+  useEffect(() => {
+    if (!summaryDetail) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setSummaryDetail(null);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [summaryDetail]);
 
   const showToast = (message, type = 'success') => setToast({ message, type });
 
@@ -177,14 +199,31 @@ export default function RestaurantDashboard() {
 
   const activeOrders = useMemo(() => orders.filter((o) => o.status !== 'checked_out' && o.status !== 'cancelled'), [orders]);
   const today = new Date().toDateString();
-  const todayRevenue = useMemo(() => orders
+  const todayOrders = useMemo(() => orders
     .filter((o) => o.status === 'checked_out' && o.checked_out_at && new Date(o.checked_out_at).toDateString() === today)
-    .reduce((sum, o) => sum + Number(o.subtotal || 0), 0), [orders, today]);
-  const todayOrderCount = useMemo(() => orders
-    .filter((o) => o.status === 'checked_out' && o.checked_out_at && new Date(o.checked_out_at).toDateString() === today)
-    .length, [orders, today]);
-  const occupiedTables = useMemo(() => new Set(activeOrders.map((o) => o.table_id)).size, [activeOrders]);
-  const availableMenu = useMemo(() => menu.filter((item) => item.is_available).length, [menu]);
+    .sort((a, b) => new Date(b.checked_out_at) - new Date(a.checked_out_at)), [orders, today]);
+  const todayRevenue = useMemo(() => todayOrders.reduce((sum, o) => sum + Number(o.subtotal || 0), 0), [todayOrders]);
+  const todayOrderCount = todayOrders.length;
+  const revenueSegments = useMemo(() => {
+    const segments = { cash: 0, card: 0, qr: 0 };
+    todayOrders.forEach((order) => {
+      const method = String(order.payment_method || 'cash').toLowerCase();
+      if (method === 'card') segments.card += Number(order.subtotal || 0);
+      else if (method === 'qr' || method === 'emoney') segments.qr += Number(order.subtotal || 0);
+      else segments.cash += Number(order.subtotal || 0);
+    });
+    return segments;
+  }, [todayOrders]);
+  const occupiedTableDetails = useMemo(() => {
+    const byTable = new Map();
+    activeOrders.forEach((order) => {
+      if (!byTable.has(order.table_id)) byTable.set(order.table_id, order);
+    });
+    return [...byTable.values()];
+  }, [activeOrders]);
+  const occupiedTables = occupiedTableDetails.length;
+  const availableMenuItems = useMemo(() => menu.filter((item) => item.is_available), [menu]);
+  const availableMenu = availableMenuItems.length;
   const qrUrl = (token) => {
     const base = window.location.origin + (BASENAME || '');
     const prefix = base.replace(/\/$/, '');
@@ -368,14 +407,20 @@ export default function RestaurantDashboard() {
               { icon: '💰', label: "Today's revenue", value: yen(todayRevenue), cls: 'from-emerald-500 to-teal-600' },
               { icon: '🍜', label: 'Available menu', value: availableMenu, cls: 'from-amber-400 to-orange-500' },
             ].map((card) => (
-              <div key={card.label} className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${card.cls} p-4 shadow-xl shadow-black/20`}>
+              <button
+                key={card.label}
+                type="button"
+                onClick={() => setSummaryDetail(card.label)}
+                className={`relative overflow-hidden rounded-2xl bg-gradient-to-br ${card.cls} p-4 text-left shadow-xl shadow-black/20 transition hover:-translate-y-1 hover:shadow-2xl focus:outline-none focus:ring-2 focus:ring-white/80`}
+              >
                 <div className="absolute -right-4 -top-5 text-7xl opacity-10">{card.icon}</div>
                 <div className="grid h-11 w-11 place-items-center rounded-xl border border-white/30 bg-white/20 text-3xl shadow-sm backdrop-blur">
                   {card.icon}
                 </div>
                 <div className="mt-2 text-[10px] font-black uppercase tracking-[.18em] text-white/75">{card.label}</div>
                 <div className="mt-1 text-2xl font-black tabular-nums text-white">{card.value}</div>
-              </div>
+                <div className="mt-3 text-[10px] font-bold text-white/70">Click for details →</div>
+              </button>
             ))}
           </section>
 
@@ -444,7 +489,7 @@ export default function RestaurantDashboard() {
                 <div className="text-xs font-black uppercase tracking-wide text-orange-300">Bill requests</div>
                 {sessions.filter((s) => s.status === 'bill_requested').map((session) => (
                   <button key={session.id} onClick={() => setBillTableNumber(session.table_number)} className="w-full rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-3 text-left">
-                    <div className="font-black">Table {session.table_number}</div>
+                    <div className="text-base font-black text-white drop-shadow-sm">Table {session.table_number}</div>
                     <div className="text-xs text-amber-200">{yen(session.subtotal)} · {session.order_count} order(s)</div>
                   </button>
                 ))}
@@ -593,14 +638,29 @@ export default function RestaurantDashboard() {
             </aside>
 
             <section>
-              <div className="mb-3 flex items-center justify-between">
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <div className="text-lg font-black">Current menu</div>
-                  <div className="text-xs text-slate-400">{menu.length} item(s)</div>
+                  <div className="text-xs text-slate-400">{filteredMenu.length} of {menu.length} item(s)</div>
                 </div>
+                <label className="block w-full max-w-sm">
+                  <span className="sr-only">Search current menu</span>
+                  <span className="flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2 shadow-sm">
+                    <span aria-hidden>🔍</span>
+                    <input
+                      value={menuSearch}
+                      onChange={(e) => setMenuSearch(e.target.value)}
+                      placeholder="Search menu..."
+                      className="min-w-0 flex-1 text-sm outline-none"
+                    />
+                    {menuSearch && (
+                      <button type="button" onClick={() => setMenuSearch('')} className="text-slate-400 hover:text-slate-700" aria-label="Clear menu search">×</button>
+                    )}
+                  </span>
+                </label>
               </div>
               <div className="grid gap-3 xl:grid-cols-2">
-                {menu.map((item) => (
+                {filteredMenu.map((item) => (
                   <article key={item.id} className={`rounded-2xl border p-4 shadow-lg ${editingMenuId === item.id ? 'border-orange-400 bg-orange-50' : 'border-white/10 bg-white'} text-slate-900`}>
                     {item.image_url && <img src={item.image_url.startsWith('/') ? `${import.meta.env.BASE_URL.replace(/\/$/, '')}${item.image_url}` : item.image_url} alt={item.name} className="mb-3 h-36 w-full rounded-xl object-cover" />}
                     <div className="flex items-start justify-between gap-3">
@@ -623,9 +683,118 @@ export default function RestaurantDashboard() {
                     </div>
                   </article>
                 ))}
+                {filteredMenu.length === 0 && (
+                  <div className="col-span-full rounded-2xl bg-white p-8 text-center text-sm font-bold text-slate-400">
+                    No menu items match “{menuSearch}”
+                  </div>
+                )}
               </div>
             </section>
           </div>
+        </div>
+      )}
+      {summaryDetail && (
+        <div
+          className="fixed inset-0 z-[90] grid place-items-center bg-slate-950/80 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => event.target === event.currentTarget && setSummaryDetail(null)}
+        >
+          <section role="dialog" aria-modal="true" aria-labelledby="summary-detail-title" className="max-h-[85vh] w-full max-w-3xl overflow-hidden rounded-2xl bg-white text-slate-900 shadow-2xl">
+            <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <div className="text-xs font-black uppercase tracking-widest text-orange-600">Dashboard details</div>
+                <h2 id="summary-detail-title" className="mt-1 text-xl font-black">{summaryDetail}</h2>
+              </div>
+              <button onClick={() => setSummaryDetail(null)} className="grid h-9 w-9 place-items-center rounded-lg bg-slate-100 text-xl text-slate-500 hover:bg-slate-200" aria-label="Close details">×</button>
+            </header>
+
+            <div className="max-h-[68vh] overflow-y-auto p-5">
+              {summaryDetail === 'Active orders' && (
+                <div className="space-y-3">
+                  {activeOrders.map((order) => (
+                    <article key={order.id} className="rounded-xl border border-slate-200 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-black">Table {order.table_number} · {order.order_no}</div>
+                        <span className="rounded-full bg-orange-100 px-2 py-1 text-[10px] font-black uppercase text-orange-700">{order.status}</span>
+                      </div>
+                      <div className="mt-2 text-xs text-slate-600">{order.items.map((item) => `${item.qty} × ${item.name}`).join(', ')}</div>
+                      {order.customer_note && <div className="mt-2 text-xs font-bold text-amber-700">Note: {order.customer_note}</div>}
+                      <div className="mt-2 text-sm font-black">{yen(order.subtotal)}</div>
+                    </article>
+                  ))}
+                  {!activeOrders.length && <div className="py-10 text-center text-sm font-bold text-slate-400">No active orders</div>}
+                </div>
+              )}
+
+              {summaryDetail === 'Tables occupied' && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {occupiedTableDetails.map((order) => {
+                    const tableOrders = activeOrders.filter((item) => item.table_id === order.table_id);
+                    return (
+                      <article key={order.table_id} className="rounded-xl border border-violet-200 bg-violet-50 p-4">
+                        <div className="text-lg font-black text-violet-900">Table {order.table_number}</div>
+                        <div className="mt-1 text-xs font-bold text-violet-700">{tableOrders.length} active order(s)</div>
+                        <div className="mt-3 space-y-1 text-xs text-slate-600">
+                          {tableOrders.map((item) => <div key={item.id}>{item.order_no} · {yen(item.subtotal)}</div>)}
+                        </div>
+                      </article>
+                    );
+                  })}
+                  {!occupiedTableDetails.length && <div className="col-span-full py-10 text-center text-sm font-bold text-slate-400">No occupied tables</div>}
+                </div>
+              )}
+
+              {(summaryDetail === "Today's orders" || summaryDetail === "Today's revenue") && (
+                <div className="space-y-3">
+                  {summaryDetail === "Today's revenue" && (
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      {[
+                        { label: 'Cash', value: revenueSegments.cash, cls: 'border-emerald-200 bg-emerald-50 text-emerald-800' },
+                        { label: 'Card', value: revenueSegments.card, cls: 'border-sky-200 bg-sky-50 text-sky-800' },
+                        { label: 'QR / e-money', value: revenueSegments.qr, cls: 'border-violet-200 bg-violet-50 text-violet-800' },
+                      ].map((segment) => (
+                        <div key={segment.label} className={`rounded-xl border p-4 ${segment.cls}`}>
+                          <div className="text-xs font-black uppercase tracking-wide">{segment.label}</div>
+                          <div className="mt-1 text-xl font-black tabular-nums">{yen(segment.value)}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {todayOrders.map((order) => (
+                    <article key={order.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+                      <div>
+                        <div className="font-black">Table {order.table_number} · {order.order_no}</div>
+                        <div className="mt-1 text-xs text-slate-500">
+                          {new Date(order.checked_out_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          {' · '}
+                          <span className="font-bold capitalize">{order.payment_method === 'emoney' ? 'QR / e-money' : order.payment_method || 'Cash'}</span>
+                        </div>
+                      </div>
+                      <div className="text-lg font-black text-emerald-700">{yen(order.subtotal)}</div>
+                    </article>
+                  ))}
+                  {!todayOrders.length && <div className="py-10 text-center text-sm font-bold text-slate-400">No completed orders today</div>}
+                </div>
+              )}
+
+              {summaryDetail === 'Available menu' && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {availableMenuItems.map((item) => (
+                    <article key={item.id} className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="font-black">{item.name}</div>
+                          {item.name_jp && <div className="text-xs text-slate-500">{item.name_jp}</div>}
+                        </div>
+                        <div className="font-black text-orange-700">{yen(item.price)}</div>
+                      </div>
+                      <div className="mt-2 text-[10px] font-bold text-slate-500">{item.category || 'Uncategorized'}</div>
+                    </article>
+                  ))}
+                  {!availableMenuItems.length && <div className="col-span-full py-10 text-center text-sm font-bold text-slate-400">No available menu items</div>}
+                </div>
+              )}
+            </div>
+          </section>
         </div>
       )}
       <footer className="border-t border-orange-300/15 bg-slate-950/70 px-4 py-5 text-slate-400">
