@@ -296,18 +296,53 @@ if ($method === 'GET' && $path === '/api/pos/dashboard') {
           LIMIT 30'
     )->fetchAll();
 
-    // monitoring report data — today's sales by payment method + 7-day trend
-    $pay = $pdo->query(
-        'SELECT payment_method, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t
-           FROM sales WHERE DATE(created_at) = CURDATE()
-       GROUP BY payment_method'
-    )->fetchAll();
-    $week = $pdo->query(
-        'SELECT DATE(created_at) AS d, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t
-           FROM sales
-          WHERE created_at >= CURDATE() - INTERVAL 6 DAY
-       GROUP BY DATE(created_at) ORDER BY d'
-    )->fetchAll();
+    // Monitoring report range. The dashboard default is the last 7 days.
+    // Supplying start/end (inclusive) filters both payment breakdown and trend.
+    $rangeStart = $_GET['start'] ?? null;
+    $rangeEnd = $_GET['end'] ?? null;
+    $validDate = static function ($value) {
+        if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) return false;
+        [$y, $m, $d] = array_map('intval', explode('-', $value));
+        return checkdate($m, $d, $y);
+    };
+    if (($rangeStart === null) !== ($rangeEnd === null)) {
+        json_out(400, ['error' => 'invalid_range', 'message' => 'start and end are both required']);
+    }
+    if ($rangeStart !== null && (!$validDate($rangeStart) || !$validDate($rangeEnd) || $rangeStart > $rangeEnd)) {
+        json_out(400, ['error' => 'invalid_range', 'message' => 'Invalid inclusive date range']);
+    }
+
+    if ($rangeStart !== null) {
+        $payStmt = $pdo->prepare(
+            'SELECT payment_method, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t
+               FROM sales
+              WHERE DATE(created_at) >= ? AND DATE(created_at) <= ?
+           GROUP BY payment_method'
+        );
+        $payStmt->execute([$rangeStart, $rangeEnd]);
+        $pay = $payStmt->fetchAll();
+        $trendStmt = $pdo->prepare(
+            'SELECT DATE(created_at) AS d, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t
+               FROM sales
+              WHERE DATE(created_at) >= ? AND DATE(created_at) <= ?
+           GROUP BY DATE(created_at) ORDER BY d'
+        );
+        $trendStmt->execute([$rangeStart, $rangeEnd]);
+        $week = $trendStmt->fetchAll();
+    } else {
+        $pay = $pdo->query(
+            'SELECT payment_method, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t
+               FROM sales
+              WHERE DATE(created_at) >= CURDATE() - INTERVAL 6 DAY
+           GROUP BY payment_method'
+        )->fetchAll();
+        $week = $pdo->query(
+            'SELECT DATE(created_at) AS d, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t
+               FROM sales
+              WHERE created_at >= CURDATE() - INTERVAL 6 DAY
+           GROUP BY DATE(created_at) ORDER BY d'
+        )->fetchAll();
+    }
 
     json_out(200, [
         'stats' => [

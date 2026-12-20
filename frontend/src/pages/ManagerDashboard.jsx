@@ -30,6 +30,22 @@ import { getPosAuth, clearPosAuth, posFetch } from '../posAuth';
 
 const yen = (n) => '¥' + Math.round(n).toLocaleString('ja-JP');
 
+const toLocalISODate = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const startOfLocalDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+
+const addLocalDays = (d, days) => {
+  const next = startOfLocalDay(d);
+  next.setDate(next.getDate() + days);
+  return next;
+};
+
+const parseLocalISODate = (value) => {
+  const [year, month, day] = String(value).split('-').map(Number);
+  return new Date(year, month - 1, day);
+};
+
 function useToast() {
   const [msg, setMsg] = useState(null);
   const t = useRef(null);
@@ -528,6 +544,19 @@ function DashboardInner() {
   const [lowStock, setLowStock] = useState([]);
   // monitoring report: today's sales by payment method + 7-day trend
   const [salesReport, setSalesReport] = useState({ byPayment: [], week: [] });
+  const today = startOfLocalDay(new Date());
+  const [salesRange, setSalesRange] = useState({
+    key: '7days',
+    label: 'Last 7 days',
+    start: toLocalISODate(addLocalDays(today, -6)),
+    end: toLocalISODate(today),
+  });
+  const [customOpen, setCustomOpen] = useState(false);
+  const [customDates, setCustomDates] = useState({
+    start: toLocalISODate(today),
+    end: toLocalISODate(today),
+  });
+  const [salesLoading, setSalesLoading] = useState(false);
 
   // collapsible sections — default all closed so the dashboard lands short
   const [open, setOpen] = useState({ low: false, products: false, sales: false, labels: false });
@@ -579,6 +608,14 @@ function DashboardInner() {
       setLowStockAt(d.lowStockAt ?? 10);
       setLowStock(d.lowStock ?? []);
       setSalesReport({ byPayment: d.todayByPayment ?? [], week: d.week ?? [] });
+      const now = startOfLocalDay(new Date());
+      setSalesRange({
+        key: '7days',
+        label: 'Last 7 days',
+        start: toLocalISODate(addLocalDays(now, -6)),
+        end: toLocalISODate(now),
+      });
+      setCustomOpen(false);
       setCategories(c.categories ?? []);
       setProducts(p.products ?? []);
     } catch (e) {
@@ -594,6 +631,26 @@ function DashboardInner() {
   }, []);
 
   useEffect(() => { loadAll(); }, [loadAll]);
+
+  const loadSalesReport = useCallback(async (range) => {
+    setSalesLoading(true);
+    try {
+      const res = await posFetch(`/api/pos/dashboard?start=${encodeURIComponent(range.start)}&end=${encodeURIComponent(range.end)}`);
+      if (!res.ok) throw new Error('Cannot load sales report');
+      const d = await res.json();
+      setSalesReport({ byPayment: d.todayByPayment ?? [], week: d.week ?? [] });
+      setSalesRange(range);
+    } catch (e) {
+      if (e?.authFailed) {
+        clearPosAuth();
+        location.href = '/pos/login';
+        return;
+      }
+      showToast(e?.message || 'Cannot load sales report');
+    } finally {
+      setSalesLoading(false);
+    }
+  }, [showToast]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -655,21 +712,66 @@ function DashboardInner() {
     nav('/pos/login', { replace: true });
   };
 
-  // fill missing days so the 7-day chart always has 7 bars
+  // Fill missing dates so the trend chart always includes zero-sales days.
   const week7 = useMemo(() => {
     const byDate = new Map(
       salesReport.week.map((r) => [String(r.d ?? '').slice(0, 10), r])
     );
-    return Array.from({ length: 7 }, (_, i) => {
-      const dt = new Date();
-      dt.setDate(dt.getDate() - (6 - i));
-      const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const start = parseLocalISODate(salesRange.start);
+    const end = parseLocalISODate(salesRange.end);
+    const days = Math.max(1, Math.round((end - start) / 86400000) + 1);
+    const shortRange = days <= 14;
+    return Array.from({ length: Math.min(days, 366) }, (_, i) => {
+      const dt = addLocalDays(start, i);
+      const key = toLocalISODate(dt);
       const row = byDate.get(key) || { d: key, n: 0, t: 0 };
-      return { ...row, label: dt.toLocaleDateString('en-GB', { weekday: 'short' }) };
+      return {
+        ...row,
+        label: shortRange
+          ? dt.toLocaleDateString('en-GB', { weekday: 'short' })
+          : `${dt.getDate()}/${dt.getMonth() + 1}`,
+      };
     });
-  }, [salesReport.week]);
+  }, [salesReport.week, salesRange]);
   const weekMax = Math.max(1, ...week7.map((w) => Number(w.t) || 0));
   const PAY_LABELS = { cash: '💵 Cash', card: '💳 Card', emoney: '🎴 e-Money', qr: '📱 QR' };
+
+  const applySalesPreset = (key) => {
+    const now = startOfLocalDay(new Date());
+    let start;
+    let label;
+    if (key === 'today') {
+      start = now;
+      label = 'Today';
+    } else if (key === 'yesterday') {
+      start = addLocalDays(now, -1);
+      label = 'Yesterday';
+    } else if (key === '7days') {
+      start = addLocalDays(now, -6);
+      label = 'Last 7 days';
+    } else if (key === 'month') {
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+      label = 'This month';
+    } else {
+      start = addLocalDays(now, -29);
+      label = 'Last 30 days';
+    }
+    const end = key === 'yesterday' ? start : now;
+    setCustomOpen(false);
+    loadSalesReport({ key, label, start: toLocalISODate(start), end: toLocalISODate(end) });
+  };
+
+  const applyCustomSalesRange = () => {
+    if (!customDates.start || !customDates.end) return showToast('Choose both start and end dates');
+    if (customDates.start > customDates.end) return showToast('Start date must be before end date');
+    setCustomOpen(false);
+    loadSalesReport({
+      key: 'custom',
+      label: `${customDates.start} – ${customDates.end}`,
+      start: customDates.start,
+      end: customDates.end,
+    });
+  };
 
   /* ----- barcode label printing ----- */
   const [labelSel, setLabelSel] = useState(new Set()); // product ids
@@ -904,12 +1006,79 @@ function DashboardInner() {
               open={open.sales}
               onToggle={() => toggleSection('sales', salesRef)}
             >
+              <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    ['today', 'Today'],
+                    ['yesterday', 'Yesterday'],
+                    ['7days', '7 Days'],
+                    ['month', 'This Month'],
+                    ['30days', 'Last 30 Days'],
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => applySalesPreset(key)}
+                      disabled={salesLoading}
+                      className={`rounded-lg px-3 py-2 text-[11px] font-black transition ${
+                        salesRange.key === key
+                          ? 'bg-brand text-white shadow-sm'
+                          : 'border border-slate-200 bg-white text-slate-600 hover:border-brand/50 hover:text-brand'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setCustomOpen((v) => !v)}
+                    className={`rounded-lg px-3 py-2 text-[11px] font-black transition ${
+                      salesRange.key === 'custom'
+                        ? 'bg-brand text-white shadow-sm'
+                        : 'border border-slate-200 bg-white text-slate-600 hover:border-brand/50 hover:text-brand'
+                    }`}
+                  >
+                    Custom
+                  </button>
+                  {salesLoading && <span className="text-[10px] font-bold text-slate-400">Loading…</span>}
+                </div>
+                {customOpen && (
+                  <div className="mt-3 flex flex-wrap items-end gap-2">
+                    <label className="text-[10px] font-bold text-slate-500">
+                      Start date
+                      <input
+                        type="date"
+                        value={customDates.start}
+                        onChange={(e) => setCustomDates((d) => ({ ...d, start: e.target.value }))}
+                        className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700"
+                      />
+                    </label>
+                    <label className="text-[10px] font-bold text-slate-500">
+                      End date
+                      <input
+                        type="date"
+                        value={customDates.end}
+                        onChange={(e) => setCustomDates((d) => ({ ...d, end: e.target.value }))}
+                        className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700"
+                      />
+                    </label>
+                    <button type="button" onClick={applyCustomSalesRange} className="rounded-lg bg-brand px-3 py-2 text-xs font-black text-white">
+                      Apply
+                    </button>
+                    <button type="button" onClick={() => setCustomOpen(false)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-black text-slate-600">
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
               <div className="grid gap-4 lg:grid-cols-2">
                 {/* today by payment method */}
                 <div>
-                  <h3 className="text-[11px] font-black uppercase tracking-wide text-slate-400">Today by payment method</h3>
+                  <h3 className="text-[11px] font-black uppercase tracking-wide text-slate-400">
+                    {salesRange.label} · payment method
+                  </h3>
                   {salesReport.byPayment.length === 0 ? (
-                    <p className="mt-2 rounded-xl bg-slate-50 px-4 py-3 text-xs font-bold text-slate-400">No sales recorded today.</p>
+                    <p className="mt-2 rounded-xl bg-slate-50 px-4 py-3 text-xs font-bold text-slate-400">No sales recorded for this period.</p>
                   ) : (
                     <div className="mt-2 grid grid-cols-2 gap-2">
                       {salesReport.byPayment.map((r) => (
@@ -924,17 +1093,19 @@ function DashboardInner() {
                 </div>
                 {/* 7-day trend (CSS bars) */}
                 <div>
-                  <h3 className="text-[11px] font-black uppercase tracking-wide text-slate-400">Last 7 days</h3>
-                  <div className="mt-2 flex items-end justify-between gap-2 rounded-xl bg-slate-50 p-3" style={{ height: 150 }}>
-                    {week7.map((w) => (
-                      <div key={w.d} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-                        <span className="text-[9px] font-bold text-slate-500">{Number(w.t) ? yen(w.t) : ''}</span>
-                        <div className="w-full max-w-9 rounded-t-md bg-brand/20 relative flex items-end" style={{ height: '70%' }}>
-                          <div className="w-full rounded-t-md bg-brand transition-all" style={{ height: `${Math.round(((Number(w.t) || 0) / weekMax) * 100)}%`, minHeight: Number(w.t) ? 4 : 0 }} />
+                  <h3 className="text-[11px] font-black uppercase tracking-wide text-slate-400">{salesRange.label} · sales trend</h3>
+                  <div className="mt-2 overflow-x-auto rounded-xl bg-slate-50 p-3">
+                    <div className="flex items-end gap-2" style={{ height: 150, minWidth: week7.length * 44 }}>
+                      {week7.map((w) => (
+                        <div key={w.d} className="flex h-full flex-1 flex-col items-center justify-end gap-1" style={{ minWidth: 36 }}>
+                          <span className="text-[9px] font-bold text-slate-500">{Number(w.t) ? yen(w.t) : ''}</span>
+                          <div className="w-full max-w-9 rounded-t-md bg-brand/20 relative flex items-end" style={{ height: '70%' }}>
+                            <div className="w-full rounded-t-md bg-brand transition-all" style={{ height: `${Math.round(((Number(w.t) || 0) / weekMax) * 100)}%`, minHeight: Number(w.t) ? 4 : 0 }} />
+                          </div>
+                          <span className="text-[9px] font-bold text-slate-400">{w.label}</span>
                         </div>
-                        <span className="text-[9px] font-bold text-slate-400">{w.label}</span>
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
