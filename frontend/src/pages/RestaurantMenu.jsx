@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { apiUrl } from '../base';
+import BranchBadge from '../components/BranchBadge';
 
 const yen = (n) => '¥' + Math.round(n).toLocaleString('ja-JP');
 
@@ -94,7 +95,10 @@ export default function RestaurantMenu() {
       <header className="sticky top-0 z-20 border-b border-orange-100 bg-white/95 px-4 py-4 shadow-sm backdrop-blur">
         <div className="mx-auto max-w-3xl">
           <div className="text-xl font-black text-slate-900">Nagoya Cravings Restaurant</div>
-          <div className="mt-1 text-sm font-bold text-orange-600">Table {table.table_number}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-orange-600">Table {table.table_number}</span>
+            <BranchBadge branchName={table.branch_name} />
+          </div>
         </div>
       </header>
 

@@ -39,8 +39,8 @@ $sql .= "\n-- products\nDELETE FROM products;\n";
 $sql .= "ALTER TABLE products AUTO_INCREMENT = 1;\n";
 foreach ($products as $p) {
     $sql .= sprintf(
-        "INSERT INTO products (slug, name, name_jp, category_id, sub_category, brand, weight, price, old_price, image, stock, rating, is_new, is_popular, is_ramadan)\n"
-        . "SELECT '%s', %s, %s, id, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s FROM product_categories WHERE slug = %s;\n",
+        "INSERT INTO products (branch_id, slug, name, name_jp, category_id, sub_category, brand, weight, price, old_price, image, stock, rating, is_new, is_popular, is_ramadan)\n"
+        . "SELECT 1, '%s', %s, %s, id, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s FROM product_categories WHERE branch_id = 1 AND slug = %s;\n",
         addslashes((string)$p['slug']),
         $q($p['name'] ?? null),
         $q($p['jp'] ?? null),

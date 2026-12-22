@@ -3,12 +3,14 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import QRCode from 'qrcode';
 import { apiUrl, BASENAME } from '../base';
 import { clearPosAuth, getPosAuth, posFetch } from '../posAuth';
+import BranchBadge from '../components/BranchBadge';
+import { img } from '../data/mockData';
 
 const yen = (n) => '¥' + Math.round(n).toLocaleString('ja-JP');
 const STATUSES = ['new', 'preparing', 'ready', 'served', 'checked_out'];
 
 export default function RestaurantDashboard() {
-  const auth = getPosAuth();
+  const auth = useMemo(() => getPosAuth(), []);
   const nav = useNavigate();
   const [orders, setOrders] = useState([]);
   const [tables, setTables] = useState([]);
@@ -24,10 +26,24 @@ export default function RestaurantDashboard() {
   const [editingMenuId, setEditingMenuId] = useState(null);
   const [imageUploading, setImageUploading] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const [menuDeleteTarget, setMenuDeleteTarget] = useState(null);
   const [menuSearch, setMenuSearch] = useState('');
   const [summaryDetail, setSummaryDetail] = useState(null);
+  const [openingPosDashboard, setOpeningPosDashboard] = useState(false);
+  const [menuSuccess, setMenuSuccess] = useState('');
+  const [takeawayCart, setTakeawayCart] = useState({});
+  const [takeawayCustomer, setTakeawayCustomer] = useState('');
+  const [takeawayPhone, setTakeawayPhone] = useState('');
+  const [takeawayNote, setTakeawayNote] = useState('');
+  const [takeawayPayment, setTakeawayPayment] = useState('cash');
+  const [takeawayBusy, setTakeawayBusy] = useState(false);
 
   const manager = auth?.role === 'manager' || auth?.role === 'admin';
+  const openPosDashboard = () => {
+    if (openingPosDashboard) return;
+    setOpeningPosDashboard(true);
+    setTimeout(() => nav('/pos/dashboard'), 700);
+  };
   const filteredMenu = useMemo(() => {
     const term = menuSearch.trim().toLowerCase();
     if (!term) return menu;
@@ -68,6 +84,12 @@ export default function RestaurantDashboard() {
   }, [toast]);
 
   useEffect(() => {
+    if (!menuSuccess) return undefined;
+    const timeout = setTimeout(() => setMenuSuccess(''), 2600);
+    return () => clearTimeout(timeout);
+  }, [menuSuccess]);
+
+  useEffect(() => {
     if (!summaryDetail) return undefined;
     const closeOnEscape = (event) => {
       if (event.key === 'Escape') setSummaryDetail(null);
@@ -98,6 +120,49 @@ export default function RestaurantDashboard() {
   const setStatus = (id, status) => action(`/api/restaurant/orders/${id}/status`, {
     method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
   });
+
+  const takeawayItems = menu
+    .filter((item) => item.is_available && (takeawayCart[item.id] || 0) > 0)
+    .map((item) => ({
+      ...item,
+      qty: takeawayCart[item.id],
+      lineTotal: Number(item.price) * takeawayCart[item.id],
+    }));
+  const takeawayTotal = takeawayItems.reduce((sum, item) => sum + item.lineTotal, 0);
+
+  const createTakeawayOrder = async () => {
+    if (!takeawayItems.length) {
+      showToast('Select at least one takeaway item.', 'error');
+      return;
+    }
+    setTakeawayBusy(true);
+    try {
+      const res = await posFetch('/api/restaurant/takeaway/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerName: takeawayCustomer,
+          customerPhone: takeawayPhone,
+          note: takeawayNote,
+          paymentMethod: takeawayPayment,
+          items: takeawayItems.map((item) => ({ id: item.id, qty: item.qty })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Takeaway order failed');
+      printOrder(data.order);
+      setTakeawayCart({});
+      setTakeawayCustomer('');
+      setTakeawayPhone('');
+      setTakeawayNote('');
+      await load();
+      showToast(`Takeaway order ${data.order.order_no} created and paid.`);
+    } catch (e) {
+      showToast(e.message || 'Takeaway order failed', 'error');
+    } finally {
+      setTakeawayBusy(false);
+    }
+  };
 
   const checkout = (id) => action(`/api/restaurant/orders/${id}/checkout`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paymentMethod: 'cash' }),
@@ -161,11 +226,20 @@ export default function RestaurantDashboard() {
       body: JSON.stringify({ ...menuForm, price: Number(menuForm.price), isAvailable: menuForm.isAvailable ? 1 : 0 }),
     }, editingMenuId ? 'Menu item updated successfully.' : 'Menu item added successfully.');
     if (!ok) return;
+    setMenuSuccess(editingMenuId ? 'Menu item updated successfully.' : 'Menu item added successfully.');
     setEditingMenuId(null);
     setMenuForm({ name: '', nameJp: '', description: '', price: '', category: '', imageUrl: '', isAvailable: true });
   };
 
-  const deleteMenu = (id) => action(`/api/restaurant/menu/manage/${id}`, { method: 'DELETE' }, 'Menu item deleted successfully.');
+  const confirmDeleteMenu = async () => {
+    if (!menuDeleteTarget) return;
+    const ok = await action(
+      `/api/restaurant/menu/manage/${menuDeleteTarget.id}`,
+      { method: 'DELETE' },
+      'Menu item deleted successfully.'
+    );
+    if (ok) setMenuDeleteTarget(null);
+  };
   const uploadMenuImage = async (file) => {
     if (!file) return;
     setImageUploading(true);
@@ -256,7 +330,10 @@ export default function RestaurantDashboard() {
     const items = (order.items || []).map((item) => `
       <tr>
         <td class="qty">${escapeHtml(item.qty)}×</td>
-        <td class="item">${escapeHtml(item.name)}</td>
+        <td class="item">
+          ${escapeHtml(item.name)}
+          ${item.description ? `<div class="description">${escapeHtml(item.description)}</div>` : ''}
+        </td>
         <td class="amount">${yen(item.line_total)}</td>
       </tr>
     `).join('');
@@ -276,9 +353,10 @@ export default function RestaurantDashboard() {
         .brand-name { font-size:18pt; font-weight:900; letter-spacing:.5px; line-height:1; }
         .brand-sub { margin-top:1.5mm; font-size:8pt; font-weight:700; letter-spacing:1.5px; }
         .table-row { display:flex; align-items:center; justify-content:space-between; gap:3mm; padding:3mm 0 2mm; }
-        .table-box { border:2px solid #111; padding:2mm 3mm; text-align:center; min-width:25mm; }
+        .table-box { border:2px solid #111; padding:2mm 3mm; text-align:center; min-width:25mm; max-width:48mm; }
         .table-label { font-size:7pt; font-weight:800; letter-spacing:1px; }
-        .table-number { font-size:22pt; font-weight:900; line-height:1; }
+        .table-number { font-size:22pt; font-weight:900; line-height:1; overflow-wrap:anywhere; word-break:break-word; }
+        .table-number.takeaway-name { font-size:15pt; line-height:1.05; letter-spacing:.2px; text-transform:uppercase; }
         .status { border:2px solid #111; border-radius:12mm; padding:2mm 3mm; font-size:9pt; font-weight:900; }
         .meta { font-size:9pt; line-height:1.35; border-top:1px dashed #111; border-bottom:1px dashed #111; padding:2mm 0; }
         .meta-row { display:flex; justify-content:space-between; gap:2mm; }
@@ -288,6 +366,7 @@ export default function RestaurantDashboard() {
         .items td { border-bottom:1px dashed #777; padding:2mm 0; vertical-align:top; }
         .items .qty { width:10mm; font-weight:900; font-size:12pt; }
         .items .item { font-weight:800; }
+        .items .description { margin-top:1mm; font-size:8pt; font-weight:500; line-height:1.35; white-space:pre-wrap; }
         .items .amount { width:18mm; text-align:right; font-weight:900; }
         .items .empty { text-align:center; padding:4mm 1mm; font-weight:900; border-bottom:1px dashed #777; }
         .note { margin-top:3mm; border:2px solid #111; padding:2mm; }
@@ -305,12 +384,18 @@ export default function RestaurantDashboard() {
           <div class="brand-sub">RESTAURANT ORDER MEMO</div>
         </div>
         <div class="table-row">
-          <div class="table-box"><div class="table-label">TABLE</div><div class="table-number">${escapeHtml(order.table_number)}</div></div>
+          <div class="table-box">
+            <div class="table-label">${order.order_type === 'takeaway' ? 'TAKEAWAY / PARCEL' : 'TABLE'}</div>
+            <div class="table-number ${order.order_type === 'takeaway' ? 'takeaway-name' : ''}">
+              ${escapeHtml(order.order_type === 'takeaway' ? (order.customer_name || 'Customer') : order.table_number)}
+            </div>
+          </div>
           <div class="status">${status}</div>
         </div>
         <div class="meta">
           <div class="meta-row"><span class="meta-label">Order</span><span>${escapeHtml(order.order_no)}</span></div>
           <div class="meta-row"><span class="meta-label">Time</span><span>${escapeHtml(new Date(order.created_at).toLocaleString())}</span></div>
+          ${order.order_type === 'takeaway' && order.customer_phone ? `<div class="meta-row"><span class="meta-label">Phone</span><span>${escapeHtml(order.customer_phone)}</span></div>` : ''}
         </div>
         <table class="items"><thead><tr><th>QTY</th><th align="left">ITEM</th><th align="right">AMOUNT</th></tr></thead>
           <tbody>${items}${noItems}</tbody>
@@ -346,12 +431,18 @@ export default function RestaurantDashboard() {
   return (
     <main className="bg-[radial-gradient(circle_at_top_left,_rgba(249,115,22,.18),_transparent_35%),linear-gradient(135deg,#09090b,#17130f)] text-white">
       <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-orange-300/15 bg-slate-950/85 px-4 py-3 backdrop-blur">
+        <img src={img('logo.png')} alt="Nagoya Cravings"
+          className="h-10 w-10 shrink-0 rounded-full ring-1 ring-orange-300/30" />
         <div>
           <div className="text-xl font-black tracking-tight">Nagoya Restaurant <span className="text-orange-400">Command Center</span></div>
-          <div className="text-[11px] text-slate-400">{auth.name} · {auth.role}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+            <span>{auth.name} · {auth.role}</span>
+            <BranchBadge branchName={auth.branchName} />
+          </div>
         </div>
         <button
-          onClick={() => nav('/pos/dashboard')}
+          onClick={openPosDashboard}
+          disabled={openingPosDashboard}
           className="ml-auto min-w-fit rounded-xl border border-sky-300/40 bg-sky-500/20 px-4 py-2 text-sm font-black text-white shadow-sm transition hover:bg-sky-500"
           title="Open POS dashboard"
         >
@@ -365,6 +456,21 @@ export default function RestaurantDashboard() {
           ⏻ <span className="ml-1">Logout</span>
         </button>
       </header>
+
+      {openingPosDashboard && (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/80 backdrop-blur-sm"
+          role="status" aria-live="polite">
+          <div className="flex flex-col items-center rounded-2xl border border-sky-300/30 bg-slate-900 px-8 py-7 text-center shadow-2xl">
+            <div className="relative h-14 w-14">
+              <div className="absolute inset-0 rounded-full border-4 border-sky-400/20" />
+              <div className="absolute inset-0 animate-spin rounded-full border-4 border-transparent border-t-sky-400" />
+              <div className="absolute inset-2 animate-pulse rounded-full bg-sky-400/20" />
+            </div>
+            <div className="mt-4 text-sm font-black text-white">Opening POS Dashboard…</div>
+            <div className="mt-1 text-[11px] font-bold text-sky-300">Loading branch operations</div>
+          </div>
+        </div>
+      )}
 
       {confirmLogout && (
         <div className="fixed inset-0 z-[90] grid place-items-center bg-black/70 p-4" onMouseDown={(e) => e.target === e.currentTarget && setConfirmLogout(false)}>
@@ -380,10 +486,33 @@ export default function RestaurantDashboard() {
         </div>
       )}
 
+      {menuDeleteTarget && (
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-black/70 p-4"
+          onMouseDown={(e) => e.target === e.currentTarget && setMenuDeleteTarget(null)}>
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-center text-slate-900 shadow-2xl">
+            <div className="text-3xl">🗑️</div>
+            <h3 className="mt-2 text-sm font-black">Delete menu item?</h3>
+            <p className="mt-2 text-xs text-slate-500">
+              <span className="font-black text-slate-700">{menuDeleteTarget.name}</span> will be permanently deleted.
+            </p>
+            <div className="mt-5 flex justify-center gap-3">
+              <button onClick={() => setMenuDeleteTarget(null)}
+                className="rounded-xl border border-slate-300 px-5 py-2.5 text-xs font-bold text-slate-600">
+                Cancel
+              </button>
+              <button onClick={confirmDeleteMenu}
+                className="rounded-xl bg-red-600 px-5 py-2.5 text-xs font-black text-white">
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <nav className="flex gap-2 border-b border-white/10 px-4 py-3">
-        {['orders', 'bills', ...(manager ? ['tables', 'menu'] : [])].map((name) => (
+        {['orders', 'takeaway', 'bills', ...(manager ? ['tables', 'menu'] : [])].map((name) => (
           <button key={name} onClick={() => setTab(name)} className={`flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black capitalize transition ${tab === name ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-lg shadow-orange-950/40' : 'bg-white/10 text-slate-300 hover:bg-white/15'}`}>
-            <span aria-hidden>{name === 'orders' ? '📋' : name === 'bills' ? '🧾' : name === 'tables' ? '🪑' : '🍽️'}</span>
+            <span aria-hidden>{name === 'orders' ? '📋' : name === 'takeaway' ? '🥡' : name === 'bills' ? '🧾' : name === 'tables' ? '🪑' : '🍽️'}</span>
             {name}
           </button>
         ))}
@@ -461,6 +590,114 @@ export default function RestaurantDashboard() {
                 </div>
               </section>
             ))}
+          </div>
+        </div>
+      )}
+
+      {tab === 'takeaway' && (
+        <div className="p-4">
+          <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+            <section className="rounded-2xl border border-orange-300/20 bg-slate-950/70 p-4">
+              <div className="mb-4">
+                <div className="text-lg font-black">🥡 Takeaway / Parcel Order</div>
+                <div className="text-xs text-slate-400">
+                  Select menu items and print ingredient descriptions for packet stickers.
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {menu.filter((item) => item.is_available).map((item) => (
+                  <article key={item.id} className="rounded-xl border border-white/10 bg-white p-3 text-slate-900">
+                    <div className="font-black">{item.name}</div>
+                    {item.name_jp && <div className="text-[11px] text-slate-500">{item.name_jp}</div>}
+                    {item.description && (
+                      <div className="mt-2 line-clamp-3 text-[11px] leading-relaxed text-slate-600">
+                        {item.description}
+                      </div>
+                    )}
+                    <div className="mt-3 flex items-center justify-between">
+                      <span className="font-black text-orange-600">{yen(item.price)}</span>
+                      <div className="flex items-center gap-2">
+                        <button type="button"
+                          onClick={() => setTakeawayCart((cart) => ({
+                            ...cart,
+                            [item.id]: Math.max(0, (cart[item.id] || 0) - 1),
+                          }))}
+                          className="grid h-8 w-8 place-items-center rounded-lg border border-slate-300 font-black">
+                          −
+                        </button>
+                        <span className="w-6 text-center font-black">{takeawayCart[item.id] || 0}</span>
+                        <button type="button"
+                          onClick={() => setTakeawayCart((cart) => ({
+                            ...cart,
+                            [item.id]: (cart[item.id] || 0) + 1,
+                          }))}
+                          className="grid h-8 w-8 place-items-center rounded-lg bg-orange-500 font-black text-white">
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+
+            <aside className="h-fit rounded-2xl border border-orange-300/20 bg-slate-900 p-4">
+              <div className="text-lg font-black">Billing & parcel details</div>
+              <div className="mt-4 space-y-3">
+                <label className="block text-xs font-bold text-slate-300">
+                  Customer name
+                  <input value={takeawayCustomer} onChange={(e) => setTakeawayCustomer(e.target.value)}
+                    placeholder="Optional"
+                    className="mt-1 w-full rounded-xl border border-slate-600 bg-white px-3 py-2.5 text-slate-900" />
+                </label>
+                <label className="block text-xs font-bold text-slate-300">
+                  Phone
+                  <input value={takeawayPhone} onChange={(e) => setTakeawayPhone(e.target.value)}
+                    placeholder="Optional"
+                    className="mt-1 w-full rounded-xl border border-slate-600 bg-white px-3 py-2.5 text-slate-900" />
+                </label>
+                <label className="block text-xs font-bold text-slate-300">
+                  Parcel / kitchen note
+                  <textarea value={takeawayNote} onChange={(e) => setTakeawayNote(e.target.value)}
+                    rows={3} placeholder="Optional packing note"
+                    className="mt-1 w-full rounded-xl border border-slate-600 bg-white px-3 py-2.5 text-slate-900" />
+                </label>
+                <label className="block text-xs font-bold text-slate-300">
+                  Payment method
+                  <select value={takeawayPayment} onChange={(e) => setTakeawayPayment(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-600 bg-white px-3 py-2.5 text-slate-900">
+                    {['cash','card','emoney','qr'].map((method) => (
+                      <option key={method} value={method}>{method.toUpperCase()}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="mt-4 divide-y divide-white/10 border-y border-white/10">
+                {takeawayItems.map((item) => (
+                  <div key={item.id} className="flex items-center gap-2 py-2 text-xs">
+                    <span className="w-8 font-black">{item.qty}×</span>
+                    <span className="flex-1">{item.name}</span>
+                    <span className="font-black">{yen(item.lineTotal)}</span>
+                  </div>
+                ))}
+                {!takeawayItems.length && (
+                  <div className="py-4 text-center text-xs text-slate-500">No takeaway items selected.</div>
+                )}
+              </div>
+              <div className="mt-4 flex items-center justify-between">
+                <span className="text-sm font-black text-slate-300">Total</span>
+                <span className="text-2xl font-black text-orange-400">{yen(takeawayTotal)}</span>
+              </div>
+              <button type="button" onClick={createTakeawayOrder}
+                disabled={takeawayBusy || !takeawayItems.length}
+                className="mt-4 w-full rounded-xl bg-gradient-to-r from-orange-500 to-red-500 px-4 py-3 text-sm font-black text-white disabled:opacity-50">
+                {takeawayBusy ? 'Creating & printing…' : 'Create & print takeaway bill'}
+              </button>
+              <div className="mt-2 text-[10px] leading-relaxed text-slate-500">
+                The printed label includes each menu item's description for packet sticker use.
+              </div>
+            </aside>
           </div>
         </div>
       )}
@@ -590,6 +827,11 @@ export default function RestaurantDashboard() {
                 <div className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-red-500 text-xl text-white">
                   {editingMenuId ? '✎' : '＋'}
                 </div>
+                {menuSuccess && (
+                  <div className="mb-3 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-black text-emerald-700">
+                    ✅ {menuSuccess}
+                  </div>
+                )}
                 <div>
                   <div className="text-lg font-black">{editingMenuId ? 'Edit menu item' : 'Add menu item'}</div>
                   <div className="text-[11px] text-slate-500">{editingMenuId ? 'Update selected dish' : 'Create a new restaurant dish'}</div>
@@ -679,7 +921,7 @@ export default function RestaurantDashboard() {
                     </div>
                     <div className="mt-4 flex gap-2 border-t border-slate-100 pt-3">
                       <button onClick={() => editMenu(item)} className="flex-1 rounded-lg bg-sky-100 px-3 py-2 text-xs font-black text-sky-700 hover:bg-sky-200">✎ Edit</button>
-                      <button onClick={() => deleteMenu(item.id)} className="flex-1 rounded-lg bg-red-100 px-3 py-2 text-xs font-black text-red-700 hover:bg-red-200">🗑 Delete</button>
+                      <button onClick={() => setMenuDeleteTarget(item)} className="flex-1 rounded-lg bg-red-100 px-3 py-2 text-xs font-black text-red-700 hover:bg-red-200">🗑 Delete</button>
                     </div>
                   </article>
                 ))}
@@ -713,7 +955,9 @@ export default function RestaurantDashboard() {
                   {activeOrders.map((order) => (
                     <article key={order.id} className="rounded-xl border border-slate-200 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="font-black">Table {order.table_number} · {order.order_no}</div>
+                        <div className="font-black">
+                          {order.order_type === 'takeaway' ? 'Takeaway / Parcel' : `Table ${order.table_number}`} · {order.order_no}
+                        </div>
                         <span className="rounded-full bg-orange-100 px-2 py-1 text-[10px] font-black uppercase text-orange-700">{order.status}</span>
                       </div>
                       <div className="mt-2 text-xs text-slate-600">{order.items.map((item) => `${item.qty} × ${item.name}`).join(', ')}</div>
@@ -762,7 +1006,9 @@ export default function RestaurantDashboard() {
                   {todayOrders.map((order) => (
                     <article key={order.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
                       <div>
-                        <div className="font-black">Table {order.table_number} · {order.order_no}</div>
+                        <div className="font-black">
+                          {order.order_type === 'takeaway' ? 'Takeaway / Parcel' : `Table ${order.table_number}`} · {order.order_no}
+                        </div>
                         <div className="mt-1 text-xs text-slate-500">
                           {new Date(order.checked_out_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           {' · '}
@@ -799,9 +1045,13 @@ export default function RestaurantDashboard() {
       )}
       <footer className="border-t border-orange-300/15 bg-slate-950/70 px-4 py-5 text-slate-400">
         <div className="mx-auto flex max-w-7xl flex-col gap-2 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
-          <div>
-            <div className="text-sm font-black text-white">Nagoya Cravings Restaurant</div>
-            <div className="text-[11px]">Restaurant operations · Kitchen · Tables · Sales</div>
+          <div className="flex items-center gap-3">
+            <img src={img('logo.png')} alt="Nagoya Cravings"
+              className="h-10 w-10 shrink-0 rounded-full ring-1 ring-orange-300/30" />
+            <div>
+              <div className="text-sm font-black text-white">Nagoya Cravings Restaurant</div>
+              <div className="text-[11px]">Restaurant operations · Kitchen · Tables · Sales</div>
+            </div>
           </div>
           <div className="text-[11px]">
             Logged in: <span className="font-bold text-orange-300">{auth.name}</span>

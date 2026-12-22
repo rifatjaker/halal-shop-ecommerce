@@ -1,5 +1,6 @@
 CREATE TABLE IF NOT EXISTS restaurant_sessions (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  branch_id INT UNSIGNED NOT NULL,
   table_id INT UNSIGNED NOT NULL,
   status ENUM('open','bill_requested','checked_out','cancelled') NOT NULL DEFAULT 'open',
   bill_requested_at TIMESTAMP NULL,
@@ -7,6 +8,8 @@ CREATE TABLE IF NOT EXISTS restaurant_sessions (
   checked_out_at TIMESTAMP NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_restaurant_sessions_branch (branch_id),
+  CONSTRAINT fk_restaurant_sessions_branch FOREIGN KEY (branch_id) REFERENCES branches(id),
   CONSTRAINT fk_restaurant_session_table FOREIGN KEY (table_id) REFERENCES restaurant_tables(id)
 ) ENGINE=InnoDB;
 

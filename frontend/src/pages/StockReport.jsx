@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 // Manager session = POS staff JWT (role manager/admin)
-import { clearPosAuth, posFetch } from '../posAuth';
+import { clearPosAuth, getPosAuth, posFetch } from '../posAuth';
+import BranchBadge from '../components/BranchBadge';
 
 /* ================================================================
  * STOCK REPORT — full inventory report for the manager.
@@ -204,6 +205,7 @@ function downloadCsv(items, stamp) {
  * Modal
  * ================================================================== */
 export default function StockReportModal({ open, onClose }) {
+  const staff = getPosAuth();
   const [data, setData] = useState(null);
   const [printedAt, setPrintedAt] = useState('');
   const [loading, setLoading] = useState(false);
@@ -336,8 +338,9 @@ export default function StockReportModal({ open, onClose }) {
         <header className="stock-noprint flex flex-wrap items-center gap-2 bg-slate-900 px-4 py-3 text-white">
           <div className="leading-tight">
             <div className="text-sm font-black tracking-wide">📦 STOCK REPORT</div>
-            <div className="text-[10px] text-slate-400">
-              {data ? `${viewTotals.count} of ${items.length} products · generated ${data.generatedAt}` : 'Loading…'}
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+              <span>{data ? `${viewTotals.count} of ${items.length} products · generated ${data.generatedAt}` : 'Loading…'}</span>
+              <BranchBadge branchName={staff?.branchName} />
             </div>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { clearPosAuth, getPosAuth, posFetch } from '../posAuth';
+import BranchBadge from '../components/BranchBadge';
 import '../pos.css';
 
 const yen = (n) => '¥' + Math.round(Number(n || 0)).toLocaleString('ja-JP');
@@ -103,7 +104,10 @@ export default function MemoHistory() {
         <header className="mb-4 flex items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-black">POS Memo History</h1>
-            <p className="text-xs font-bold text-slate-500">Find and reprint previous sales receipts</p>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <p className="text-xs font-bold text-slate-500">Find and reprint previous sales receipts</p>
+              <BranchBadge branchName={auth?.branchName} />
+            </div>
           </div>
           <button onClick={() => navigate('/pos')} className="rounded-lg bg-slate-800 px-4 py-2 text-xs font-bold text-white">Back to POS</button>
         </header>

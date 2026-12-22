@@ -6,6 +6,8 @@ import JsBarcode from 'jsbarcode'; // barcode label printing
 // Stock report — full-screen overlay with its own A4 print stylesheet
 import StockReportModal from './StockReport';
 import UserManagement from '../components/UserManagement';
+import BranchManagement from '../components/BranchManagement';
+import BranchBadge from '../components/BranchBadge';
 // Manager session = POS staff JWT (role manager/admin) — same login
 // system as the register, but the landing page is this dashboard.
 import { getPosAuth, clearPosAuth, posFetch } from '../posAuth';
@@ -281,10 +283,122 @@ function buildLabelPrintHtml(items, { w, h, a4, copies, withName, withPrice }) {
   </style></head><body>${body}</body></html>`;
 }
 
+/* ---------------- restock modal ---------------- */
+
+function RestockModal({ product, onClose, onSaved }) {
+  const [quantity, setQuantity] = useState('');
+  const [barcodes, setBarcodes] = useState('');
+  const [err, setErr] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const existingCodes = [...new Set([
+    product.barcode,
+    ...(product.manufacturer_barcodes || []),
+  ].filter(Boolean))];
+
+  const submit = async (e) => {
+    e.preventDefault();
+    const qty = parseInt(quantity, 10) || 0;
+    if (qty <= 0) {
+      setErr('Restock quantity must be greater than zero');
+      return;
+    }
+    const newCodes = [...new Set(
+      barcodes.split(/[\n,]+/)
+        .map((code) => code.trim())
+        .filter(Boolean)
+    )];
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await posFetch(`/api/pos/admin/products/${product.id}/restock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          quantity: qty,
+          manufacturer_barcodes: newCodes,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErr(data.message || 'Restock failed');
+        setBusy(false);
+        return;
+      }
+      onSaved(data.product, qty, data.added_barcodes || 0);
+    } catch (e2) {
+      setErr(e2?.authFailed ? 'Session expired' : 'Cannot reach the server');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 font-jp">
+      <form onSubmit={submit}
+        className="my-6 w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-black text-slate-800">📦 Restock: {product.name}</h3>
+          <button type="button" onClick={onClose}
+            className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100">
+            ✕
+          </button>
+        </div>
+        <div className="mt-2 text-xs text-slate-500">
+          Current stock: <b className="text-slate-700">{product.stock}</b>
+        </div>
+        {err && (
+          <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-700">⚠ {err}</div>
+        )}
+        <label className="mt-4 block">
+          <span className="text-[11px] font-bold text-slate-500">Arrived quantity *</span>
+          <input required type="number" min="1" value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            placeholder="e.g. 100"
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums outline-none focus:border-brand focus:ring-2 focus:ring-brand/30" />
+        </label>
+        <label className="mt-3 block">
+          <span className="text-[11px] font-bold text-slate-500">
+            Manufacturer barcode (printed on packet)
+          </span>
+          <textarea value={barcodes} onChange={(e) => setBarcodes(e.target.value)}
+            rows={6} placeholder={'8901234567001\n8901234567002\n8901234567003'}
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm tracking-widest outline-none focus:border-brand focus:ring-2 focus:ring-brand/30" />
+          <span className="mt-1 block rounded-lg bg-amber-50 px-2 py-1.5 text-[10px] font-bold text-amber-700 ring-1 ring-amber-200">
+            Use this when Multiple different packet barcodes belong to the same product. One barcode per line or comma-separated.
+          </span>
+        </label>
+        {existingCodes.length > 0 && (
+          <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-[10px] text-slate-500">
+            <b>{existingCodes.length} existing barcode{existingCodes.length === 1 ? '' : 's'}:</b>{' '}
+            <span className="font-mono">{existingCodes.slice(0, 8).join(', ')}</span>
+            {existingCodes.length > 8 ? ` +${existingCodes.length - 8} more` : ''}
+          </div>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={onClose}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-600">
+            Cancel
+          </button>
+          <button type="submit" disabled={busy}
+            className="rounded-lg bg-brand px-4 py-2 text-xs font-black text-white disabled:opacity-60">
+            {busy ? 'Restocking…' : 'Restock product'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 /* ---------------- product add/edit modal ---------------- */
 
 function ProductForm({ initial, categories, onClose, onSaved }) {
   const editing = Boolean(initial?.id);
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
   const [f, setF] = useState({
     name: initial?.name || '',
     name_jp: initial?.name_jp || '',
@@ -295,6 +409,9 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
     old_price: initial?.old_price ?? '',
     stock: initial?.stock ?? 0,
     barcode: initial?.barcode || '',
+    manufacturer_barcodes: (initial?.manufacturer_barcodes || [])
+      .filter((code) => code !== initial?.barcode)
+      .join('\n'),
     image: initial?.image || '',
     is_new: !!initial?.is_new,
     is_popular: !!initial?.is_popular,
@@ -304,6 +421,9 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const nameRef = useRef(null);
+  const modalRef = useRef(null);
+  const duplicateName = err === 'A product with this name already exists';
   const set = (k) => (e) =>
     setF((p) => ({ ...p, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   // image changed since the modal opened (shows the "will replace" note)
@@ -344,6 +464,10 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
       old_price: f.old_price === '' ? null : f.old_price,
       stock: f.stock,
       barcode: f.barcode,
+      manufacturer_barcodes: f.manufacturer_barcodes
+        .split(/[\n,]+/)
+        .map((code) => code.trim())
+        .filter(Boolean),
       image: f.image,
       is_new: f.is_new,
       is_popular: f.is_popular,
@@ -359,6 +483,17 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
       if (!res.ok) {
         setErr(data.message || (res.status === 409 ? 'Barcode already used by another product' : 'Save failed'));
         setBusy(false);
+        requestAnimationFrame(() => {
+          const modal = modalRef.current;
+          if (!modal) return;
+          modal.scrollTo({ top: 0, behavior: 'smooth' });
+          setTimeout(() => {
+            if (modal.scrollTop > 0) modal.scrollTo({ top: 0, behavior: 'auto' });
+          }, 450);
+        });
+        if (data.message === 'A product with this name already exists') {
+          setTimeout(() => nameRef.current?.focus(), 0);
+        }
         return;
       }
       onSaved(data.product);
@@ -369,10 +504,11 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 font-jp">
+    <div ref={modalRef}
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 font-jp">
       <form
         onSubmit={submit}
-        className="my-6 w-full max-w-2xl rounded-2xl bg-white p-5 shadow-2xl"
+        className="my-6 w-full max-w-5xl rounded-2xl bg-white p-5 shadow-2xl"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-black text-slate-800">
@@ -384,15 +520,31 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
           </button>
         </div>
 
-        {err && (
+        {err && !duplicateName && (
           <div className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-700">⚠ {err}</div>
         )}
 
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <label className="block sm:col-span-2">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <label className="block sm:col-span-3">
             <span className="text-[11px] font-bold text-slate-500">Product name *</span>
-            <input required value={f.name} onChange={set('name')} maxLength={160}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/30" />
+            <input ref={nameRef} required value={f.name}
+              onChange={(e) => {
+                set('name')(e);
+                if (duplicateName) setErr(null);
+              }}
+              maxLength={160} aria-invalid={duplicateName}
+              aria-describedby={duplicateName ? 'product-name-error' : undefined}
+              className={`mt-1 w-full rounded-lg border px-3 py-2 text-sm outline-none ${
+                duplicateName
+                  ? 'border-red-500 bg-red-50 text-red-900 ring-2 ring-red-200 focus:border-red-600 focus:ring-red-300'
+                  : 'border-red-400 focus:border-red-600 focus:ring-2 focus:ring-red-200'
+              }`} />
+            {duplicateName && (
+              <div id="product-name-error"
+                className="mt-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                ⚠ This product name already exists. Use a different name or edit the existing product.
+              </div>
+            )}
           </label>
           <label className="block">
             <span className="text-[11px] font-bold text-slate-500">Japanese name (日本語名)</span>
@@ -412,7 +564,7 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
           <label className="block">
             <span className="text-[11px] font-bold text-slate-500">Price (¥, tax incl.) *</span>
             <input required type="number" min="0" value={f.price} onChange={set('price')}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums outline-none focus:border-brand focus:ring-2 focus:ring-brand/30" />
+              className="mt-1 w-full rounded-lg border border-red-400 px-3 py-2 text-sm tabular-nums outline-none focus:border-red-600 focus:ring-2 focus:ring-red-200" />
           </label>
           <label className="block">
             <span className="text-[11px] font-bold text-slate-500">Old price (¥, optional — sale tag)</span>
@@ -425,10 +577,19 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm tabular-nums outline-none focus:border-brand focus:ring-2 focus:ring-brand/30" />
           </label>
           <label className="block">
-            <span className="text-[11px] font-bold text-slate-500">Barcode (JAN/EAN — scan or type)</span>
+            <span className="text-[11px] font-bold text-slate-500">Manufacturer barcode (printed on packet)</span>
             <input value={f.barcode} onChange={set('barcode')} maxLength={48}
-              placeholder="JAN/EAN-13 or Code 128 (scan or type)"
+              placeholder="Scan or type the existing packet barcode"
               className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm tracking-widest outline-none focus:border-brand focus:ring-2 focus:ring-brand/30" />
+          </label>
+          <label className="block sm:col-span-3">
+            <span className="text-[11px] font-bold text-slate-500">Additional manufacturer barcodes (one per line)</span>
+            <textarea value={f.manufacturer_barcodes} onChange={set('manufacturer_barcodes')}
+              rows={4} placeholder={'8901234567001\n8901234567002\n8901234567003'}
+              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm tracking-widest outline-none focus:border-brand focus:ring-2 focus:ring-brand/30" />
+            <span className="mt-1 block text-[10px] text-slate-400">
+              Use this when Multiple different packet barcodes belong to the same product. One barcode per line or comma-separated.
+            </span>
           </label>
           <label className="block">
             <span className="text-[11px] font-bold text-slate-500">Brand</span>
@@ -442,7 +603,7 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
           </label>
 
           {/* image picker */}
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-3">
             <span className="text-[11px] font-bold text-slate-500">Product photo (JPEG / PNG / WebP / GIF · max 5 MB)</span>
             <div className="mt-1 flex items-center gap-2">
               <label className="inline-block cursor-pointer rounded-lg bg-brand px-4 py-2 text-xs font-bold text-white transition hover:bg-brand-dark">
@@ -464,7 +625,7 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
           {/* image preview — when editing, shows the EXISTING photo
               (img() adds the deploy base to /media/... so it loads
               both in dev and under the /NagoyaCravings/ sub-folder) */}
-          <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div className="sm:col-span-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
             <span className="text-[11px] font-bold text-slate-500">
               {editing ? '📷 Existing image preview' : '📷 Image preview'}
               {f.image && editing && !imageDirty && ' (current)'}
@@ -488,7 +649,7 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
           </div>
 
           {/* flags */}
-          <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
+          <div className="flex flex-wrap items-center gap-4 sm:col-span-3">
             {[
               ['is_new', '🆕 New'],
               ['is_popular', '⭐ Popular'],
@@ -581,10 +742,12 @@ function DashboardInner() {
   // low-stock table has its own search box (its datatable lives below)
   const [lsQuery, setLsQuery] = useState('');
   const [formTarget, setFormTarget] = useState(null); // null | 'new' | product
-  const [restock, setRestock] = useState({}); // {productId: qty}
+  const [restockTarget, setRestockTarget] = useState(null); // product
+  const [lastEditedProductId, setLastEditedProductId] = useState(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [stockReport, setStockReport] = useState(false); // stock report overlay
   const [userManagement, setUserManagement] = useState(false);
+  const [branchManagement, setBranchManagement] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -659,6 +822,7 @@ function DashboardInner() {
           p.name.toLowerCase().includes(q) ||
           (p.name_jp || '').toLowerCase().includes(q) ||
           (p.barcode || '').toLowerCase().includes(q) ||
+          (p.manufacturer_barcodes || []).some((code) => code.toLowerCase().includes(q)) ||
           String(p.id) === q)
     );
   }, [products, query, catFilter]);
@@ -680,29 +844,16 @@ function DashboardInner() {
   const lowTable = useDataTable(lowFiltered, { defaultSort: ['stock', 'asc'] }); // most urgent first
 
   const saveProduct = (saved) => {
+    if (saved?.id) setLastEditedProductId(saved.id);
     setFormTarget(null);
     showToast(saved?.name ? `✓ Saved: ${saved.name}` : '✓ Product saved');
     loadAll(); // refresh list + stats + low stock
   };
 
-  /* quick restock straight from the low-stock alert row */
-  const quickRestock = async (p) => {
-    const add = parseInt(restock[p.id], 10) || 0;
-    if (add <= 0) return showToast('Enter how many units arrived');
-    try {
-      const res = await posFetch(`/api/pos/admin/products/${p.id}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ stock: (p.stock || 0) + add }),
-      });
-      const data = await res.json();
-      if (!res.ok) return showToast(data.message || 'Restock failed');
-      showToast(`✓ ${p.name}: +${add} → ${data.product.stock} in stock`);
-      setRestock((r) => ({ ...r, [p.id]: '' }));
-      loadAll();
-    } catch (e) {
-      showToast(e?.authFailed ? 'Session expired' : 'Cannot reach the server');
-    }
+  const saveRestock = (saved, quantity, barcodeCount) => {
+    setRestockTarget(null);
+    showToast(`✓ ${saved.name}: +${quantity} stock${barcodeCount ? ` · ${barcodeCount} barcode${barcodeCount === 1 ? '' : 's'} added` : ''}`);
+    loadAll();
   };
 
   const logout = () => {
@@ -797,7 +948,11 @@ function DashboardInner() {
   const labelMatches = useMemo(() => {
     const q = labelQ.trim().toLowerCase();
     return products
-      .filter((p) => (!q || p.name.toLowerCase().includes(q) || (p.barcode || '').includes(q) || String(p.id) === q))
+      .filter((p) => (!q ||
+        p.name.toLowerCase().includes(q) ||
+        (p.barcode || '').includes(q) ||
+        (p.manufacturer_barcodes || []).some((code) => code.includes(q)) ||
+        String(p.id) === q))
       .slice(0, 40);
   }, [products, labelQ]);
 
@@ -848,7 +1003,10 @@ function DashboardInner() {
           className="h-10 w-10 shrink-0 rounded-full ring-1 ring-white/10" />
         <div className="leading-tight">
           <div className="text-sm font-bold tracking-wide">NAGOYA CRAVINGS</div>
-          <div className="text-[10px] text-slate-400">Manager Dashboard</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="text-[10px] text-slate-400">Manager Dashboard</span>
+            <BranchBadge branchName={staff?.branchName} />
+          </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
           <span className="rounded-md bg-white/10 px-3 py-1.5 text-xs">
@@ -962,9 +1120,14 @@ function DashboardInner() {
                     <span aria-hidden>🧾</span> Open register
                   </button>
                   {staff?.role === 'admin' && (
-                    <button onClick={() => setUserManagement(true)} className="flex items-center gap-2 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2.5 text-xs font-black text-violet-800 shadow-sm">
-                      <span aria-hidden>👥</span> User management
-                    </button>
+                    <>
+                      <button onClick={() => setBranchManagement(true)} className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs font-black text-emerald-800 shadow-sm">
+                        <span aria-hidden>🏢</span> Branch management
+                      </button>
+                      <button onClick={() => setUserManagement(true)} className="flex items-center gap-2 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2.5 text-xs font-black text-violet-800 shadow-sm">
+                        <span aria-hidden>👥</span> User management
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -1123,7 +1286,7 @@ function DashboardInner() {
                   <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-700">well stocked</span>
                 )
               }
-              hint="one-click restock"
+              hint="restock modal"
               open={open.low}
               onToggle={() => toggleSection('low', lowRef)}
             >
@@ -1172,18 +1335,10 @@ function DashboardInner() {
                               </span>
                             </td>
                             <td className="py-2 pr-3">
-                              <div className="flex items-center justify-end gap-1">
-                                <input
-                                  type="number" min="0" placeholder="+ qty"
-                                  value={restock[p.id] ?? ''}
-                                  onChange={(e) => setRestock((r) => ({ ...r, [p.id]: e.target.value }))}
-                                  className="w-20 rounded-lg border border-slate-300 px-2 py-1.5 text-xs tabular-nums outline-none focus:border-brand focus:ring-2 focus:ring-brand/30"
-                                />
-                                <button onClick={() => quickRestock(p)}
-                                  className="rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-dark">
-                                  Restock
-                                </button>
-                              </div>
+                              <button onClick={() => setRestockTarget(p)}
+                                className="rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-dark">
+                                Restock
+                              </button>
                             </td>
                           </tr>
                         ))}
@@ -1255,14 +1410,29 @@ function DashboardInner() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {prodTable.paged.map((p) => (
-                      <tr key={p.id} className={p.stock <= 0 ? 'bg-red-50/50' : p.stock <= lowStockAt ? 'bg-amber-50/50' : ''}>
+                      <tr key={p.id}
+                        className={
+                          lastEditedProductId === p.id
+                            ? 'bg-amber-100 ring-2 ring-inset ring-amber-400'
+                            : p.stock <= 0
+                              ? 'bg-red-50/50'
+                              : p.stock <= lowStockAt
+                                ? 'bg-amber-50/50'
+                                : ''
+                        }>
                         <td className="py-2 pr-3">
                           <div className="flex items-center gap-2">
                             <div className="h-9 w-9 shrink-0 overflow-hidden rounded-lg bg-slate-50">
                               <ProductImg product={{ ...p, emoji: '📦' }} className="h-full w-full object-contain" />
                             </div>
                             <div className="min-w-0">
-                              <div className="max-w-[240px] truncate font-bold text-slate-700">{p.name}</div>
+                              <div className="flex items-center gap-1.5">
+                                {lastEditedProductId === p.id && (
+                                  <span title="Last edited product" aria-label="Last edited product"
+                                    className="text-base text-amber-600">📌</span>
+                                )}
+                                <div className="max-w-[220px] truncate font-bold text-slate-700">{p.name}</div>
+                              </div>
                               {p.name_jp && <div className="max-w-[240px] truncate text-[10px] text-slate-400">{p.name_jp}</div>}
                             </div>
                           </div>
@@ -1281,6 +1451,11 @@ function DashboardInner() {
                         <td className="py-2 pr-3 font-mono text-[11px] text-slate-500">{p.barcode || '—'}</td>
                         <td className="py-2 pr-3 text-right">
                           <div className="flex items-center justify-end gap-1">
+                            <button onClick={() => setRestockTarget(p)}
+                              title="Restock and add manufacturer barcodes"
+                              className="rounded-lg border border-emerald-300 px-2 py-1.5 text-emerald-700 transition hover:border-emerald-500 hover:bg-emerald-50">
+                              📦
+                            </button>
                             <button onClick={() => openLabelsFor(p)} disabled={!p.barcode}
                               title={p.barcode ? 'Print barcode label' : 'No barcode — set one first'}
                               className="rounded-lg border border-slate-300 px-2 py-1.5 text-slate-600 transition hover:border-sky-500 hover:text-sky-600 disabled:opacity-35">
@@ -1484,6 +1659,13 @@ function DashboardInner() {
       )}
 
       {/* add / edit modal */}
+      {restockTarget && (
+        <RestockModal
+          product={restockTarget}
+          onClose={() => setRestockTarget(null)}
+          onSaved={saveRestock}
+        />
+      )}
       {formTarget && (
         <ProductForm
           initial={formTarget === 'new' ? null : formTarget}
@@ -1498,7 +1680,10 @@ function DashboardInner() {
         <StockReportModal open onClose={() => setStockReport(false)} />
       )}
       {staff?.role === 'admin' && (
-        <UserManagement open={userManagement} onClose={() => setUserManagement(false)} />
+        <>
+          <BranchManagement open={branchManagement} onClose={() => setBranchManagement(false)} />
+          <UserManagement open={userManagement} onClose={() => setUserManagement(false)} />
+        </>
       )}
 
       {/* logout confirm */}

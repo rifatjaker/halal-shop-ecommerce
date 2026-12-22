@@ -43,6 +43,13 @@ GET  /api/pos/dashboard         Bearer(manager) → stats + low stock + sales re
 GET  /api/pos/stock-report      Bearer(manager) → stock report (summary + byCategory + items)
 GET  /api/pos/categories        Bearer(pos) → category tabs
 GET  /api/pos/products          Bearer(pos) → catalog + stock
+                                 manufacturer_barcodes[] includes existing packet barcodes
+POST /api/pos/admin/products    Bearer(manager) → create product
+                                 duplicate name returns 409 and no product is created
+POST /api/pos/admin/products/{id}/restock
+                                 Bearer(manager) {quantity,manufacturer_barcodes[]} → stock + barcode add
+POST /api/restaurant/takeaway/orders
+                                 Bearer(restaurant staff) {items,customerName,paymentMethod} → paid takeaway + print data
 POST /api/pos/sales             Bearer(pos) → transactional checkout + stock decrement
 POST /api/admin/media/upload     Bearer(admin) multipart file=<image> &type=products|categories
                                  → saves to PRIVATE_ROOT/uploads/<type>/
@@ -60,6 +67,7 @@ GET  /api/pos/returns                   ?limit=20 → recent returns (audit list
 
 ## Production deploy (cPanel)
 1. Upload `backend/public/*` → `public_html/`, frontend `dist/*` → `public_html/`
+   (`vite build` excludes legacy `dist/products/` and `dist/categories/`; images stay in private uploads)
 2. Create `private/NagoyaCravings/` one level ABOVE public_html
 3. Copy `.env.example` → `private/NagoyaCravings/.env`, fill real DB_PASS + JWT_SECRET
 4. Import `sql/schema.sql`, create DB user, grant only `halalmart.*`

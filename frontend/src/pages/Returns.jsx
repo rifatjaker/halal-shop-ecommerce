@@ -5,6 +5,7 @@ import { img } from '../data/mockData'; // logo path → deploy base
 // Manager session = POS staff JWT (role manager/admin) — the same
 // session the register and the manager dashboard use.
 import { getPosAuth, clearPosAuth, posFetch } from '../posAuth';
+import BranchBadge from '../components/BranchBadge';
 
 /* ================================================================
  * PRODUCT RETURNS — customer brings goods back, manager refunds.
@@ -251,7 +252,10 @@ function ReturnsInner() {
           className="h-10 w-10 shrink-0 rounded-full ring-1 ring-white/10" />
         <div className="leading-tight">
           <div className="text-sm font-bold tracking-wide">NAGOYA CRAVINGS</div>
-          <div className="text-[10px] text-slate-400">Product returns</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="text-[10px] text-slate-400">Product returns</span>
+            <BranchBadge branchName={staff?.branchName} />
+          </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
           <span className="rounded-md bg-white/10 px-3 py-1.5 text-xs">

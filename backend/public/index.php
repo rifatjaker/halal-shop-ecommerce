@@ -124,6 +124,7 @@ if ($method === 'GET' && preg_match('#^/media/([a-z]+)/(.+)$#i', $path, $m)) {
 if ($method === 'POST' && $path === '/api/pos/auth/login') {
     $b = json_body();
     $staffId  = trim((string)($b['staffId'] ?? ''));
+    $branchCode = strtoupper(trim((string)($b['branchCode'] ?? 'BRANCH-1')));
     $password = (string)($b['password'] ?? '');
 
     if ($staffId === '' || $password === '') {
@@ -134,12 +135,14 @@ if ($method === 'POST' && $path === '/api/pos/auth/login') {
     }
 
     $stmt = Db::pdo()->prepare(
-        'SELECT id, staff_code, full_name, role, password_hash, is_active
-           FROM pos_staff
-          WHERE staff_code = ?
+        'SELECT s.id, s.branch_id, s.staff_code, s.full_name, s.role, s.password_hash, s.is_active,
+                b.branch_code, b.name AS branch_name
+           FROM pos_staff s
+           JOIN branches b ON b.id = s.branch_id
+          WHERE s.staff_code = ? AND b.branch_code = ? AND b.is_active = 1
           LIMIT 1'
     );
-    $stmt->execute([$staffId]);
+    $stmt->execute([$staffId, $branchCode]);
     $staff = $stmt->fetch();
 
     // constant-ish response: same message for unknown user & bad password
@@ -154,12 +157,15 @@ if ($method === 'POST' && $path === '/api/pos/auth/login') {
         'code' => $staff['staff_code'],
         'name' => $staff['full_name'],
         'role' => $staff['role'],
+        'branch_id' => (int)$staff['branch_id'],
+        'branch_code' => $staff['branch_code'],
+        'branch_name' => $staff['branch_name'],
     ], $cfg['audiences']['pos']);
 
     // audit log (jti enables revocation checks later)
     $JwtPayload = Jwt::payloadOf($token);
-    Db::pdo()->prepare('INSERT INTO pos_login_audit (staff_id, jti, ip) VALUES (?, ?, ?)')
-        ->execute([$staff['id'], $JwtPayload['jti'], $_SERVER['REMOTE_ADDR'] ?? '']);
+    Db::pdo()->prepare('INSERT INTO pos_login_audit (branch_id, staff_id, jti, ip) VALUES (?, ?, ?, ?)')
+        ->execute([$staff['branch_id'], $staff['id'], $JwtPayload['jti'], $_SERVER['REMOTE_ADDR'] ?? '']);
 
     // touch last activity (lightweight session bookkeeping)
     Db::pdo()->prepare('UPDATE pos_staff SET password_hash = password_hash WHERE id = ?')
@@ -172,6 +178,9 @@ if ($method === 'POST' && $path === '/api/pos/auth/login') {
             'code'  => $staff['staff_code'],
             'name'  => $staff['full_name'],
             'role'  => $staff['role'],
+            'branchId' => (int)$staff['branch_id'],
+            'branchCode' => $staff['branch_code'],
+            'branchName' => $staff['branch_name'],
         ],
         'expiresIn' => $cfg['jwt']['ttl'],
     ]);
@@ -179,18 +188,15 @@ if ($method === 'POST' && $path === '/api/pos/auth/login') {
 
 /* GET /api/pos/auth/me — verify a POS token */
 if ($method === 'GET' && $path === '/api/pos/auth/me') {
-    $token = bearer_token();
-    if (!$token) json_out(401, ['error' => 'auth', 'message' => 'Missing bearer token']);
-    try {
-        $claims = Jwt::verify($token, $cfg['audiences']['pos']);
-    } catch (RuntimeException $e) {
-        json_out(401, ['error' => 'auth', 'message' => 'Invalid token: ' . $e->getMessage()]);
-    }
+    $claims = require_pos_branch_claims($cfg);
     json_out(200, ['staff' => [
         'id'    => $claims['sub'],
         'code'  => $claims['code'],
         'name'  => $claims['name'],
         'role'  => $claims['role'],
+        'branchId' => (int)($claims['branch_id'] ?? 0),
+        'branchCode' => $claims['branch_code'] ?? '',
+        'branchName' => $claims['branch_name'] ?? '',
         'exp'   => $claims['exp'],
     ]]);
 }
@@ -200,18 +206,16 @@ if ($method === 'GET' && $path === '/api/pos/auth/me') {
  * GET /api/pos/products    (Bearer pos)  ?q=&cat=&barcode=
  * ================================================================================ */
 if ($method === 'GET' && ($path === '/api/pos/categories' || $path === '/api/pos/products')) {
-    $token = bearer_token();
-    if (!$token) json_out(401, ['error' => 'auth', 'message' => 'Missing bearer token']);
-    try {
-        Jwt::verify($token, $cfg['audiences']['pos']);
-    } catch (RuntimeException $e) {
-        json_out(401, ['error' => 'auth', 'message' => 'Invalid token: ' . $e->getMessage()]);
-    }
+    $claims = require_pos_branch_claims($cfg);
 
     if ($path === '/api/pos/categories') {
-        $rows = Db::pdo()->query(
-            'SELECT id, slug, name FROM product_categories ORDER BY id'
-        )->fetchAll();
+        $branchId = (int)($claims['branch_id'] ?? 0);
+        $st = Db::pdo()->prepare(
+            'SELECT id, slug, name FROM product_categories
+              WHERE branch_id = ? ORDER BY id'
+        );
+        $st->execute([$branchId]);
+        $rows = $st->fetchAll();
         json_out(200, ['categories' => $rows, 'count' => count($rows)]);
     }
 
@@ -224,26 +228,32 @@ if ($method === 'GET' && ($path === '/api/pos/categories' || $path === '/api/pos
                    c.slug AS category, c.name AS category_name
               FROM products p
          LEFT JOIN product_categories c ON c.id = p.category_id
-             WHERE p.is_active = 1';
-    $args = [];
+             WHERE p.is_active = 1 AND p.branch_id = ?';
+    $args = [(int)($claims['branch_id'] ?? 0)];
     if ($barcode !== '') {
-        $sql .= ' AND p.barcode = ?';
-        $args[] = $barcode;
+        $sql .= ' AND (p.barcode = ? OR EXISTS (
+                        SELECT 1 FROM product_barcodes pb
+                         WHERE pb.product_id = p.id AND pb.barcode = ?
+                    ))';
+        array_push($args, $barcode, $barcode);
     }
     if ($cat !== '') {
         $sql .= ' AND c.slug = ?';
         $args[] = $cat;
     }
     if ($q !== '') {
-        $sql .= ' AND (p.name LIKE ? OR p.name_jp LIKE ? OR p.slug LIKE ? OR p.barcode = ?)';
+        $sql .= ' AND (p.name LIKE ? OR p.name_jp LIKE ? OR p.slug LIKE ? OR p.barcode = ?
+                      OR EXISTS (SELECT 1 FROM product_barcodes pb
+                                  WHERE pb.product_id = p.id AND pb.barcode = ?))';
         $like = '%' . $q . '%';
-        array_push($args, $like, $like, $like, $q);
+        array_push($args, $like, $like, $like, $q, $q);
     }
     $sql .= ' ORDER BY p.is_popular DESC, p.id LIMIT 500';
 
     $st = Db::pdo()->prepare($sql);
     $st->execute($args);
     $rows = $st->fetchAll();
+    attach_product_barcodes($rows);
 
     // image field already stored as /media/products/<file> — pass through
     json_out(200, ['products' => $rows, 'count' => count($rows)]);
@@ -261,6 +271,15 @@ if ($method === 'GET' && ($path === '/api/pos/categories' || $path === '/api/pos
 /* verify a POS JWT whose role is manager or admin; returns claims */
 function require_manager(array $cfg): array
 {
+    $claims = require_pos_branch_claims($cfg);
+    if (!in_array($claims['role'] ?? '', ['manager', 'admin'], true)) {
+        json_out(403, ['error' => 'forbidden', 'message' => 'Manager role required']);
+    }
+    return $claims;
+}
+
+function require_pos_branch_claims(array $cfg): array
+{
     $token = bearer_token();
     if (!$token) json_out(401, ['error' => 'auth', 'message' => 'Missing bearer token']);
     try {
@@ -268,33 +287,227 @@ function require_manager(array $cfg): array
     } catch (RuntimeException $e) {
         json_out(401, ['error' => 'auth', 'message' => 'Invalid token: ' . $e->getMessage()]);
     }
-    if (!in_array($claims['role'] ?? '', ['manager', 'admin'], true)) {
-        json_out(403, ['error' => 'forbidden', 'message' => 'Manager role required']);
+    $branchId = (int)($claims['branch_id'] ?? 0);
+    $staffId = (int)($claims['sub'] ?? 0);
+    if ($branchId <= 0 || $staffId <= 0) {
+        json_out(403, ['error' => 'forbidden', 'message' => 'Branch context missing']);
+    }
+    $st = Db::pdo()->prepare(
+        'SELECT 1 FROM pos_staff s
+          JOIN branches b ON b.id = s.branch_id
+         WHERE s.id = ? AND s.branch_id = ? AND s.is_active = 1 AND b.is_active = 1'
+    );
+    $st->execute([$staffId, $branchId]);
+    if (!$st->fetch()) {
+        json_out(403, ['error' => 'forbidden', 'message' => 'Branch access denied']);
     }
     return $claims;
 }
 
-if ($method === 'GET' && $path === '/api/pos/dashboard') {
-    require_manager($cfg);
+/* Branch management (admin role). Existing branch users remain branch-scoped;
+ * this endpoint lets an admin create at most 3 branches. */
+if ($method === 'GET' && $path === '/api/pos/admin/branches') {
+    $claims = require_pos_branch_claims($cfg);
+    if (($claims['role'] ?? '') !== 'admin') {
+        json_out(403, ['error' => 'forbidden', 'message' => 'Admin permission required']);
+    }
+    $rows = Db::pdo()->query(
+        'SELECT id, branch_code, name, address, phone, is_active, created_at
+           FROM branches ORDER BY id'
+    )->fetchAll();
+    json_out(200, ['branches' => $rows, 'count' => count($rows), 'max' => 3]);
+}
+
+if (($method === 'POST' && $path === '/api/pos/admin/branches')
+    || ($method === 'PATCH'
+        && preg_match('#^/api/pos/admin/branches/(\d+)$#', $path, $m))) {
+    $claims = require_pos_branch_claims($cfg);
+    if (($claims['role'] ?? '') !== 'admin') {
+        json_out(403, ['error' => 'forbidden', 'message' => 'Admin permission required']);
+    }
+
+    if ($method === 'PATCH'
+        && preg_match('#^/api/pos/admin/branches/(\d+)$#', $path, $m)) {
+        $claims = require_pos_branch_claims($cfg);
+        if (($claims['role'] ?? '') !== 'admin') {
+            json_out(403, ['error' => 'forbidden', 'message' => 'Admin permission required']);
+        }
+        $id = (int)$m[1];
+        $st = Db::pdo()->prepare('SELECT id FROM branches WHERE id = ?');
+        $st->execute([$id]);
+        if (!$st->fetch()) {
+            json_out(404, ['error' => 'not_found', 'message' => 'Branch not found']);
+        }
+
+        $b = json_body();
+        $fields = [];
+        $params = [];
+        if (array_key_exists('branchCode', $b)) {
+            $code = strtoupper(trim((string)$b['branchCode']));
+            if (!preg_match('/^[A-Z0-9_-]{2,32}$/', $code)) {
+                json_out(422, ['error' => 'validation', 'message' => 'Branch code must be 2-32 letters/numbers']);
+            }
+            $fields[] = 'branch_code = ?';
+            $params[] = $code;
+        }
+        if (array_key_exists('name', $b)) {
+            $name = trim((string)$b['name']);
+            if ($name === '' || mb_strlen($name) > 120) {
+                json_out(422, ['error' => 'validation', 'message' => 'Branch name is required (max 120)']);
+            }
+            $fields[] = 'name = ?';
+            $params[] = $name;
+        }
+        if (array_key_exists('address', $b)) {
+            $address = trim((string)$b['address']);
+            if (mb_strlen($address) > 255) {
+                json_out(422, ['error' => 'validation', 'message' => 'Address is too long']);
+            }
+            $fields[] = 'address = ?';
+            $params[] = $address === '' ? null : $address;
+        }
+        if (array_key_exists('phone', $b)) {
+            $phone = trim((string)$b['phone']);
+            if (mb_strlen($phone) > 32) {
+                json_out(422, ['error' => 'validation', 'message' => 'Phone is too long']);
+            }
+            $fields[] = 'phone = ?';
+            $params[] = $phone === '' ? null : $phone;
+        }
+        if (array_key_exists('isActive', $b)) {
+            if ((int)$id === (int)($claims['branch_id'] ?? 0) && empty($b['isActive'])) {
+                json_out(422, [
+                    'error' => 'validation',
+                    'message' => 'You cannot deactivate your current branch',
+                ]);
+            }
+            $fields[] = 'is_active = ?';
+            $params[] = !empty($b['isActive']) ? 1 : 0;
+        }
+        if (!$fields) {
+            json_out(422, ['error' => 'validation', 'message' => 'Nothing to update']);
+        }
+        $params[] = $id;
+        try {
+            $st = Db::pdo()->prepare(
+                'UPDATE branches SET ' . implode(', ', $fields) . ' WHERE id = ?'
+            );
+            $st->execute($params);
+            $row = Db::pdo()->query('SELECT * FROM branches WHERE id = ' . $id)->fetch();
+            json_out(200, ['branch' => $row]);
+        } catch (PDOException $e) {
+            json_out(409, ['error' => 'conflict', 'message' => 'Branch code already exists']);
+        }
+    }
+    $b = json_body();
+    $code = strtoupper(trim((string)($b['branchCode'] ?? '')));
+    $name = trim((string)($b['name'] ?? ''));
+    $address = trim((string)($b['address'] ?? ''));
+    $phone = trim((string)($b['phone'] ?? ''));
+    $adminCode = strtoupper(trim((string)($b['adminStaffCode'] ?? '')));
+    $adminName = trim((string)($b['adminName'] ?? ''));
+    $adminPassword = (string)($b['adminPassword'] ?? '');
+    if (!preg_match('/^[A-Z0-9_-]{2,32}$/', $code)) {
+        json_out(422, ['error' => 'validation', 'message' => 'Branch code must be 2-32 letters/numbers']);
+    }
+    if ($name === '' || mb_strlen($name) > 120) {
+        json_out(422, ['error' => 'validation', 'message' => 'Branch name is required (max 120)']);
+    }
+    if (mb_strlen($address) > 255 || mb_strlen($phone) > 32) {
+        json_out(422, ['error' => 'validation', 'message' => 'Address or phone is too long']);
+    }
+    if ($adminCode !== '' || $adminName !== '' || $adminPassword !== '') {
+        if (!preg_match('/^[A-Z0-9_-]{2,32}$/', $adminCode)
+            || $adminName === '' || strlen($adminPassword) < 4) {
+            json_out(422, [
+                'error' => 'validation',
+                'message' => 'Branch admin ID, name and password (min 4) are required',
+            ]);
+        }
+    }
+    $count = (int)Db::pdo()->query('SELECT COUNT(*) FROM branches')->fetchColumn();
+    if ($count >= 3) {
+        json_out(409, ['error' => 'conflict', 'message' => 'Maximum 3 branches allowed']);
+    }
     $pdo = Db::pdo();
-    $s = $pdo->query(
+    $pdo->beginTransaction();
+    try {
+        $st = $pdo->prepare(
+            'INSERT INTO branches (branch_code, name, address, phone)
+             VALUES (?, ?, ?, ?)'
+        );
+        $st->execute([$code, $name, $address ?: null, $phone ?: null]);
+        $id = (int)$pdo->lastInsertId();
+        $category = $pdo->prepare(
+            'INSERT INTO product_categories (branch_id,slug,name)
+             VALUES (?, ?, ?)'
+        );
+        foreach (
+            [
+                ['most-popular','Most Popular'],
+                ['ramadan-special','Ramadan Special'],
+                ['meat-fish','Meat & Fish'],
+                ['masala-spice','Masala & Spice'],
+                ['fruits-vegetables','Fruits & Vegetables'],
+                ['cooking','Cooking'],
+                ['drinks-beverages','Drinks & Beverages'],
+                ['snacks-sweets','Snacks & Sweets'],
+                ['beans-dry-fruits','Beans & Dry Fruits'],
+            ] as $cat
+        ) {
+            $category->execute([$id, $cat[0], $cat[1]]);
+        }
+        if ($adminCode !== '') {
+            $staff = $pdo->prepare(
+                'INSERT INTO pos_staff
+                 (branch_id,staff_code,full_name,role,password_hash,is_active)
+                 VALUES (?,?,?,?,?,1)'
+            );
+            $staff->execute([
+                $id, $adminCode, $adminName, 'admin',
+                password_hash($adminPassword, PASSWORD_BCRYPT),
+            ]);
+        }
+        $pdo->commit();
+        $row = $pdo->query('SELECT * FROM branches WHERE id = ' . $id)->fetch();
+        json_out(201, ['branch' => $row]);
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        $message = str_contains($e->getMessage(), 'Maximum 3 branches')
+            ? 'Maximum 3 branches allowed'
+            : 'Branch code already exists';
+        json_out(409, ['error' => 'conflict', 'message' => $message]);
+    }
+}
+
+if ($method === 'GET' && $path === '/api/pos/dashboard') {
+    $claims = require_manager($cfg);
+    $branchId = (int)$claims['branch_id'];
+    $pdo = Db::pdo();
+    $st = $pdo->prepare(
         'SELECT COUNT(*) AS total,
                 COALESCE(SUM(stock <= 0), 0)                    AS out_of_stock,
                 COALESCE(SUM(stock > 0 AND stock <= ' . LOW_STOCK_AT . '), 0) AS low_stock
-           FROM products WHERE is_active = 1'
-    )->fetch();
-    $t = $pdo->query(
+           FROM products WHERE is_active = 1 AND branch_id = ?'
+    );
+    $st->execute([$branchId]);
+    $s = $st->fetch();
+    $st = $pdo->prepare(
         'SELECT COUNT(*) AS n, COALESCE(SUM(total), 0) AS total
-           FROM sales WHERE DATE(created_at) = CURDATE()'
-    )->fetch();
-    $low = $pdo->query(
+           FROM sales WHERE branch_id = ? AND DATE(created_at) = CURDATE()'
+    );
+    $st->execute([$branchId]);
+    $t = $st->fetch();
+    $st = $pdo->prepare(
         'SELECT p.id, p.name, p.image, p.stock, p.barcode, c.name AS category_name
            FROM products p
       LEFT JOIN product_categories c ON c.id = p.category_id
-          WHERE p.is_active = 1 AND p.stock <= ' . LOW_STOCK_AT . '
+          WHERE p.branch_id = ? AND p.is_active = 1 AND p.stock <= ' . LOW_STOCK_AT . '
           ORDER BY p.stock ASC, p.id ASC
           LIMIT 30'
-    )->fetchAll();
+    );
+    $st->execute([$branchId]);
+    $low = $st->fetchAll();
 
     // Monitoring report range. The dashboard default is the last 7 days.
     // Supplying start/end (inclusive) filters both payment breakdown and trend.
@@ -316,32 +529,36 @@ if ($method === 'GET' && $path === '/api/pos/dashboard') {
         $payStmt = $pdo->prepare(
             'SELECT payment_method, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t
                FROM sales
-              WHERE DATE(created_at) >= ? AND DATE(created_at) <= ?
+              WHERE branch_id = ? AND DATE(created_at) >= ? AND DATE(created_at) <= ?
            GROUP BY payment_method'
         );
-        $payStmt->execute([$rangeStart, $rangeEnd]);
+        $payStmt->execute([$branchId, $rangeStart, $rangeEnd]);
         $pay = $payStmt->fetchAll();
         $trendStmt = $pdo->prepare(
             'SELECT DATE(created_at) AS d, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t
                FROM sales
-              WHERE DATE(created_at) >= ? AND DATE(created_at) <= ?
+              WHERE branch_id = ? AND DATE(created_at) >= ? AND DATE(created_at) <= ?
            GROUP BY DATE(created_at) ORDER BY d'
         );
-        $trendStmt->execute([$rangeStart, $rangeEnd]);
+        $trendStmt->execute([$branchId, $rangeStart, $rangeEnd]);
         $week = $trendStmt->fetchAll();
     } else {
-        $pay = $pdo->query(
+        $st = $pdo->prepare(
             'SELECT payment_method, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t
                FROM sales
-              WHERE DATE(created_at) >= CURDATE() - INTERVAL 6 DAY
+              WHERE branch_id = ? AND DATE(created_at) >= CURDATE() - INTERVAL 6 DAY
            GROUP BY payment_method'
-        )->fetchAll();
-        $week = $pdo->query(
+        );
+        $st->execute([$branchId]);
+        $pay = $st->fetchAll();
+        $st = $pdo->prepare(
             'SELECT DATE(created_at) AS d, COUNT(*) AS n, COALESCE(SUM(total), 0) AS t
                FROM sales
-              WHERE created_at >= CURDATE() - INTERVAL 6 DAY
+              WHERE branch_id = ? AND created_at >= CURDATE() - INTERVAL 6 DAY
            GROUP BY DATE(created_at) ORDER BY d'
-        )->fetchAll();
+        );
+        $st->execute([$branchId]);
+        $week = $st->fetchAll();
     }
 
     json_out(200, [
@@ -367,16 +584,20 @@ if ($method === 'GET' && $path === '/api/pos/dashboard') {
  *   Used by the "Stock report" modal on the manager dashboard.
  * ================================================================ */
 if ($method === 'GET' && $path === '/api/pos/stock-report') {
-    require_manager($cfg);
+    $claims = require_manager($cfg);
+    $branchId = (int)$claims['branch_id'];
 
-    $rows = Db::pdo()->query(
+    $st = Db::pdo()->prepare(
         'SELECT p.id, p.slug, p.name, p.name_jp, p.barcode, p.price, p.stock,
                 p.is_active, p.updated_at,
                 c.name AS category_name, c.slug AS category
            FROM products p
       LEFT JOIN product_categories c ON c.id = p.category_id
+          WHERE p.branch_id = ?
           ORDER BY c.name IS NULL, c.name, p.name'
-    )->fetchAll();
+    );
+    $st->execute([$branchId]);
+    $rows = $st->fetchAll();
 
     $items   = [];
     $summary = [
@@ -457,7 +678,8 @@ if ($method === 'GET' && $path === '/api/pos/stock-report') {
 }
 
 if ($method === 'GET' && $path === '/api/pos/admin/products') {
-    require_manager($cfg);
+    $claims = require_manager($cfg);
+    $branchId = (int)$claims['branch_id'];
     $q   = trim((string)($_GET['q'] ?? ''));
     $cat = trim((string)($_GET['cat'] ?? ''));
 
@@ -467,23 +689,26 @@ if ($method === 'GET' && $path === '/api/pos/admin/products') {
                    c.slug AS category, c.name AS category_name
               FROM products p
          LEFT JOIN product_categories c ON c.id = p.category_id
-             WHERE 1';
-    $args = [];
+             WHERE p.branch_id = ?';
+    $args = [$branchId];
     if ($cat !== '') { $sql .= ' AND c.slug = ?'; $args[] = $cat; }
     if ($q !== '') {
-        $sql .= ' AND (p.name LIKE ? OR p.name_jp LIKE ? OR p.slug LIKE ? OR p.barcode = ?)';
+        $sql .= ' AND (p.name LIKE ? OR p.name_jp LIKE ? OR p.slug LIKE ? OR p.barcode = ?
+                      OR EXISTS (SELECT 1 FROM product_barcodes pb
+                                  WHERE pb.product_id = p.id AND pb.barcode = ?))';
         $like = '%' . $q . '%';
-        array_push($args, $like, $like, $like, $q);
+        array_push($args, $like, $like, $like, $q, $q);
     }
     $sql .= ' ORDER BY p.id DESC LIMIT 1000';
     $st = Db::pdo()->prepare($sql);
     $st->execute($args);
     $rows = $st->fetchAll();
+    attach_product_barcodes($rows);
     json_out(200, ['products' => $rows, 'count' => count($rows)]);
 }
 
-/* validate + normalise one product payload; returns [errors, fields] */
-function product_payload(array $b, bool $creating): array
+/* validate + normalise one product payload; returns [errors, fields, manufacturer_barcodes] */
+function product_payload(array $b, bool $creating, int $branchId = 0): array
 {
     $errors = [];
     $f = [];
@@ -505,8 +730,11 @@ function product_payload(array $b, bool $creating): array
     if (array_key_exists('category_id', $b)) {
         $cid = (int)($b['category_id'] ?: 0);
         if ($cid > 0) {
-            $c = Db::pdo()->prepare('SELECT id FROM product_categories WHERE id = ?');
-            $c->execute([$cid]);
+            $c = Db::pdo()->prepare(
+                'SELECT id FROM product_categories WHERE id = ?'
+                . ($branchId > 0 ? ' AND branch_id = ?' : '')
+            );
+            $c->execute($branchId > 0 ? [$cid, $branchId] : [$cid]);
             if (!$c->fetch()) $errors[] = "Category #{$cid} not found";
             else $f['category_id'] = $cid;
         } else {
@@ -531,7 +759,7 @@ function product_payload(array $b, bool $creating): array
         else $f['stock'] = $stock;
     }
 
-    // barcode ('' → NULL); JAN/EAN style, unique across products
+    // Primary manufacturer barcode ('' → NULL); JAN/EAN style, unique across products.
     if (array_key_exists('barcode', $b)) {
         $bc = trim((string)($b['barcode'] ?? ''));
         if ($bc === '') {
@@ -541,6 +769,25 @@ function product_payload(array $b, bool $creating): array
             $errors[] = 'Barcode must be 1–48 printable characters (Code 128 compatible)';
         } else {
             $f['barcode'] = $bc;
+        }
+    }
+
+    $manufacturerBarcodes = null;
+    if (array_key_exists('manufacturer_barcodes', $b)) {
+        if (!is_array($b['manufacturer_barcodes'])) {
+            $errors[] = 'Manufacturer barcodes must be an array';
+        } else {
+            $manufacturerBarcodes = [];
+            foreach ($b['manufacturer_barcodes'] as $raw) {
+                $bc = trim((string)$raw);
+                if ($bc === '') continue;
+                if (!preg_match('/^[\x20-\x7E]{1,48}$/', $bc)) {
+                    $errors[] = 'Each manufacturer barcode must be 1–48 printable characters';
+                    continue;
+                }
+                $manufacturerBarcodes[$bc] = $bc;
+            }
+            $manufacturerBarcodes = array_values($manufacturerBarcodes);
         }
     }
 
@@ -558,21 +805,116 @@ function product_payload(array $b, bool $creating): array
         if (array_key_exists($k, $b)) $f[$k] = !empty($b[$k]) ? 1 : 0;
     }
 
-    return [$errors, $f];
+    return [$errors, $f, $manufacturerBarcodes];
+}
+
+function attach_product_barcodes(array &$rows): void
+{
+    if (!$rows) return;
+    $ids = array_values(array_unique(array_map(fn($r) => (int)$r['id'], $rows)));
+    $ph = implode(', ', array_fill(0, count($ids), '?'));
+    $st = Db::pdo()->prepare(
+        'SELECT product_id, barcode FROM product_barcodes
+          WHERE product_id IN (' . $ph . ')
+          ORDER BY product_id, id'
+    );
+    $st->execute($ids);
+    $map = [];
+    foreach ($st->fetchAll() as $r) {
+        $map[(int)$r['product_id']][] = $r['barcode'];
+    }
+    foreach ($rows as &$r) {
+        $r['manufacturer_barcodes'] = $map[(int)$r['id']] ?? [];
+    }
+    unset($r);
+}
+
+function manufacturer_barcode_conflict(array $codes, int $excludeId = 0, int $branchId = 0): bool
+{
+    if (!$codes) return false;
+    $ph = implode(', ', array_fill(0, count($codes), '?'));
+    $args = $codes;
+    $sql = 'SELECT id FROM products WHERE barcode IN (' . $ph . ')';
+    if ($branchId > 0) {
+        $sql .= ' AND branch_id = ?';
+        $args[] = $branchId;
+    }
+    if ($excludeId > 0) {
+        $sql .= ' AND id != ?';
+        $args[] = $excludeId;
+    }
+    $st = Db::pdo()->prepare($sql);
+    $st->execute($args);
+    if ($st->fetch()) return true;
+
+    $args = $codes;
+    $sql = 'SELECT id FROM product_barcodes WHERE barcode IN (' . $ph . ')';
+    if ($branchId > 0) {
+        $sql .= ' AND branch_id = ?';
+        $args[] = $branchId;
+    }
+    if ($excludeId > 0) {
+        $sql .= ' AND product_id != ?';
+        $args[] = $excludeId;
+    }
+    $st = Db::pdo()->prepare($sql);
+    $st->execute($args);
+    return (bool)$st->fetch();
+}
+
+function sync_product_barcodes(int $productId, array $codes, int $branchId): void
+{
+    $codes = array_values(array_unique(array_filter($codes, fn($c) => $c !== '')));
+    $pdo = Db::pdo();
+    $pdo->prepare(
+        'DELETE FROM product_barcodes WHERE product_id = ? AND branch_id = ?'
+    )->execute([$productId, $branchId]);
+    if (!$codes) return;
+    $st = $pdo->prepare(
+        'INSERT INTO product_barcodes (branch_id, product_id, barcode) VALUES (?, ?, ?)'
+    );
+    foreach ($codes as $code) $st->execute([$branchId, $productId, $code]);
+}
+
+function product_row(int $id): array
+{
+    $st = Db::pdo()->prepare('SELECT * FROM products WHERE id = ?');
+    $st->execute([$id]);
+    $row = $st->fetch();
+    $rows = [$row];
+    attach_product_barcodes($rows);
+    return $rows[0];
 }
 
 if ($method === 'POST' && $path === '/api/pos/admin/products') {
-    require_manager($cfg);
-    [$errors, $f] = product_payload(json_body(), true);
+    $claims = require_manager($cfg);
+    $branchId = (int)$claims['branch_id'];
+    [$errors, $f, $manufacturerBarcodes] = product_payload(json_body(), true, $branchId);
     if (!isset($f['price'])) $errors[] = 'Price is required';
     if (!isset($f['stock'])) $f['stock'] = 0; // default
     if ($errors) json_out(422, ['error' => 'validation', 'message' => implode(' / ', $errors)]);
 
-    // unique barcode check (DB also enforces it)
-    if (!empty($f['barcode'])) {
-        $st = Db::pdo()->prepare('SELECT id FROM products WHERE barcode = ?');
-        $st->execute([$f['barcode']]);
-        if ($st->fetch()) json_out(409, ['error' => 'conflict', 'message' => 'Barcode already used by another product']);
+    // Reject duplicate product names before any insert. The name is trimmed by
+    // product_payload(), so whitespace-only differences are also prevented.
+    $st = Db::pdo()->prepare(
+        'SELECT id FROM products WHERE branch_id = ? AND LOWER(name) = LOWER(?) LIMIT 1'
+    );
+    $st->execute([$branchId, $f['name']]);
+    if ($st->fetch()) {
+        json_out(409, [
+            'error' => 'conflict',
+            'message' => 'A product with this name already exists',
+        ]);
+    }
+
+    if ($manufacturerBarcodes !== null && empty($f['barcode']) && $manufacturerBarcodes) {
+        $f['barcode'] = $manufacturerBarcodes[0];
+    }
+    $allBarcodes = array_values(array_unique(array_filter(
+        array_merge([$f['barcode'] ?? ''], $manufacturerBarcodes ?? [])
+    )));
+    if (manufacturer_barcode_conflict($allBarcodes, 0, $branchId)) {
+        json_out(409, ['error' => 'conflict', 'message' => 'Manufacturer barcode already used by another product']);
     }
 
     // slug from the name (fallback random), kept unique
@@ -581,51 +923,161 @@ if ($method === 'POST' && $path === '/api/pos/admin/products') {
     $base = substr($base, 0, 140);
     $slug = $base;
     for ($i = 0; $i < 5; $i++) {
-        $st = Db::pdo()->prepare('SELECT id FROM products WHERE slug = ?');
-        $st->execute([$slug]);
+        $st = Db::pdo()->prepare('SELECT id FROM products WHERE branch_id = ? AND slug = ?');
+        $st->execute([$branchId, $slug]);
         if (!$st->fetch()) break;
         $slug = $base . '-' . substr(bin2hex(random_bytes(2)), 0, 4);
     }
     $f['slug'] = $slug;
+    $f['branch_id'] = $branchId;
 
     $cols = array_keys($f);
     $ph   = implode(', ', array_fill(0, count($cols), '?'));
     $sql  = 'INSERT INTO products (' . implode(', ', $cols) . ') VALUES (' . $ph . ')';
-    $st   = Db::pdo()->prepare($sql);
-    $st->execute(array_values($f));
-    $id = (int)Db::pdo()->lastInsertId();
+    $pdo = Db::pdo();
+    $pdo->beginTransaction();
+    try {
+        $st = $pdo->prepare($sql);
+        $st->execute(array_values($f));
+        $id = (int)$pdo->lastInsertId();
+        if ($manufacturerBarcodes !== null) {
+            sync_product_barcodes($id, $allBarcodes, $branchId);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
 
     app_log('uploads', ['action' => 'product_create', 'id' => $id, 'name' => $f['name'], 'by' => 'manager']);
-    $row = Db::pdo()->query('SELECT * FROM products WHERE id = ' . $id)->fetch();
+    $row = product_row($id);
     json_out(201, ['product' => $row]);
 }
 
 if (($method === 'POST' || $method === 'PUT' || $method === 'PATCH')
     && preg_match('#^/api/pos/admin/products/(\d+)$#', $path, $m)) {
-    require_manager($cfg);
+    $claims = require_manager($cfg);
+    $branchId = (int)$claims['branch_id'];
     $id = (int)$m[1];
-    $st = Db::pdo()->prepare('SELECT id FROM products WHERE id = ?');
+    $st = Db::pdo()->prepare('SELECT id, branch_id, barcode FROM products WHERE id = ?');
     $st->execute([$id]);
-    if (!$st->fetch()) json_out(404, ['error' => 'not_found', 'message' => "Product #{$id} not found"]);
+    $existing = $st->fetch();
+    if (!$existing || (int)$existing['branch_id'] !== $branchId) {
+        json_out(404, ['error' => 'not_found', 'message' => "Product #{$id} not found"]);
+    }
 
-    [$errors, $f] = product_payload(json_body(), false);
+    [$errors, $f, $manufacturerBarcodes] = product_payload(json_body(), false, $branchId);
     if ($errors) json_out(422, ['error' => 'validation', 'message' => implode(' / ', $errors)]);
     if (!$f) json_out(422, ['error' => 'validation', 'message' => 'No updatable fields in request']);
 
-    // unique barcode check (excluding this product)
-    if (!empty($f['barcode'])) {
-        $st = Db::pdo()->prepare('SELECT id FROM products WHERE barcode = ? AND id != ?');
-        $st->execute([$f['barcode'], $id]);
-        if ($st->fetch()) json_out(409, ['error' => 'conflict', 'message' => 'Barcode already used by another product']);
+    if ($manufacturerBarcodes !== null && array_key_exists('barcode', $f)
+        && empty($f['barcode']) && $manufacturerBarcodes) {
+        $f['barcode'] = $manufacturerBarcodes[0];
+    }
+    $primaryBarcode = array_key_exists('barcode', $f) ? $f['barcode'] : $existing['barcode'];
+    $allBarcodes = array_values(array_unique(array_filter(
+        array_merge([$primaryBarcode ?? ''], $manufacturerBarcodes ?? [])
+    )));
+    if ($manufacturerBarcodes !== null
+        && manufacturer_barcode_conflict($allBarcodes, $id, $branchId)) {
+        json_out(409, ['error' => 'conflict', 'message' => 'Manufacturer barcode already used by another product']);
     }
 
     $set = implode(', ', array_map(fn($c) => "$c = ?", array_keys($f)));
-    $st  = Db::pdo()->prepare("UPDATE products SET $set WHERE id = ?");
-    $st->execute([...array_values($f), $id]);
+    $pdo = Db::pdo();
+    $pdo->beginTransaction();
+    try {
+        $st = $pdo->prepare("UPDATE products SET $set WHERE id = ? AND branch_id = ?");
+        $st->execute([...array_values($f), $id, $branchId]);
+        if ($manufacturerBarcodes !== null) {
+            sync_product_barcodes($id, $allBarcodes, $branchId);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        throw $e;
+    }
 
     app_log('uploads', ['action' => 'product_update', 'id' => $id, 'fields' => array_keys($f), 'by' => 'manager']);
-    $row = Db::pdo()->query('SELECT * FROM products WHERE id = ' . $id)->fetch();
+    $row = product_row($id);
     json_out(200, ['product' => $row]);
+}
+
+/* Atomic restock: increment stock and add new manufacturer packet barcodes. */
+if ($method === 'POST'
+    && preg_match('#^/api/pos/admin/products/(\d+)/restock$#', $path, $m)) {
+    $claims = require_manager($cfg);
+    $branchId = (int)$claims['branch_id'];
+    $id = (int)$m[1];
+    $b = json_body();
+    $quantity = (int)($b['quantity'] ?? 0);
+    if ($quantity <= 0) {
+        json_out(422, ['error' => 'validation', 'message' => 'Restock quantity must be greater than zero']);
+    }
+
+    [$errors, , $manufacturerBarcodes] = product_payload([
+        'manufacturer_barcodes' => $b['manufacturer_barcodes'] ?? [],
+    ], false);
+    if ($errors) json_out(422, ['error' => 'validation', 'message' => implode(' / ', $errors)]);
+
+    $pdo = Db::pdo();
+    $pdo->beginTransaction();
+    try {
+        $st = $pdo->prepare(
+            'SELECT id, barcode FROM products WHERE id = ? AND branch_id = ? FOR UPDATE'
+        );
+        $st->execute([$id, $branchId]);
+        $existing = $st->fetch();
+        if (!$existing) {
+            $pdo->rollBack();
+            json_out(404, ['error' => 'not_found', 'message' => "Product #{$id} not found"]);
+        }
+
+        $codes = $manufacturerBarcodes ?? [];
+        if (manufacturer_barcode_conflict($codes, $id, $branchId)) {
+            $pdo->rollBack();
+            json_out(409, [
+                'error' => 'conflict',
+                'message' => 'One or more manufacturer barcodes already belong to another product',
+            ]);
+        }
+
+        $pdo->prepare('UPDATE products SET stock = stock + ? WHERE id = ? AND branch_id = ?')
+            ->execute([$quantity, $id, $branchId]);
+
+        $addedBarcodes = 0;
+        if ($codes) {
+            if (empty($existing['barcode'])) {
+                $pdo->prepare(
+                    'UPDATE products SET barcode = ? WHERE id = ? AND branch_id = ?'
+                )->execute([$codes[0], $id, $branchId]);
+            }
+            $insert = $pdo->prepare(
+                'INSERT IGNORE INTO product_barcodes (branch_id, product_id, barcode)
+                 VALUES (?, ?, ?)'
+            );
+            foreach ($codes as $code) {
+                $insert->execute([$branchId, $id, $code]);
+                $addedBarcodes += $insert->rowCount();
+            }
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+
+    app_log('uploads', [
+        'action' => 'product_restock',
+        'id' => $id,
+        'quantity' => $quantity,
+        'barcodes' => count($manufacturerBarcodes ?? []),
+        'by' => 'manager',
+    ]);
+    json_out(200, [
+        'product' => product_row($id),
+        'added_barcodes' => $addedBarcodes,
+    ]);
 }
 
 /* ================= POS sale (checkout) =================
@@ -634,13 +1086,7 @@ if (($method === 'POST' || $method === 'PUT' || $method === 'PATCH')
  * 409 if any item is out of stock / insufficient — no partial writes.
  * ==================================================================== */
 if ($method === 'POST' && $path === '/api/pos/sales') {
-    $token = bearer_token();
-    if (!$token) json_out(401, ['error' => 'auth', 'message' => 'Missing bearer token']);
-    try {
-        $claims = Jwt::verify($token, $cfg['audiences']['pos']);
-    } catch (RuntimeException $e) {
-        json_out(401, ['error' => 'auth', 'message' => 'Invalid token: ' . $e->getMessage()]);
-    }
+    $claims = require_pos_branch_claims($cfg);
 
     $b     = json_body();
     $items = $b['items'] ?? [];
@@ -656,10 +1102,14 @@ if ($method === 'POST' && $path === '/api/pos/sales') {
     try {
         $lineItems = [];
         $total = 0;
+        $branchId = (int)$claims['branch_id'];
         $sel = $pdo->prepare(
-            'SELECT id, name, price, stock FROM products WHERE id = ? AND is_active = 1 FOR UPDATE'
+            'SELECT id, name, price, stock FROM products
+              WHERE id = ? AND branch_id = ? AND is_active = 1 FOR UPDATE'
         );
-        $dec = $pdo->prepare('UPDATE products SET stock = stock - ? WHERE id = ?');
+        $dec = $pdo->prepare(
+            'UPDATE products SET stock = stock - ? WHERE id = ? AND branch_id = ?'
+        );
 
         foreach ($items as $it) {
             $id  = (int)($it['id'] ?? 0);
@@ -667,13 +1117,13 @@ if ($method === 'POST' && $path === '/api/pos/sales') {
             if ($id <= 0 || $qty <= 0) {
                 throw new DomainException('Invalid item (id/qty)');
             }
-            $sel->execute([$id]);
+            $sel->execute([$id, $branchId]);
             $p = $sel->fetch();
             if (!$p)            throw new DomainException("Product #{$id} not found");
             if ((int)$p['stock'] < $qty) {
                 throw new DomainException("Insufficient stock for {$p['name']} (have {$p['stock']}, need {$qty})");
             }
-            $dec->execute([$qty, $id]);
+            $dec->execute([$qty, $id, $branchId]);
             $lineItems[] = ['id' => $id, 'qty' => $qty, 'unit_price' => (int)$p['price'], 'name' => $p['name']];
             $total += (int)$p['price'] * $qty;
         }
@@ -681,28 +1131,31 @@ if ($method === 'POST' && $path === '/api/pos/sales') {
         $taxIncl = (int)round($total - $total / (1 + TAX_RATE_CALC));
         $receiptNo = 'R-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
 
-        $pdo->prepare('INSERT INTO sales (staff_id, payment_method, total, tax_incl, deposit, change_given, receipt_no)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)')
+        $pdo->prepare('INSERT INTO sales (branch_id, staff_id, payment_method, total, tax_incl, deposit, change_given, receipt_no)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
             ->execute([
-                (int)$claims['sub'], $payment, $total, $taxIncl,
+                $branchId, (int)$claims['sub'], $payment, $total, $taxIncl,
                 $payment === 'cash' ? $deposit : $total,
                 $payment === 'cash' ? max(0, $deposit - $total) : 0,
                 $receiptNo,
             ]);
         $saleId = (int)$pdo->lastInsertId();
 
-        $ins = $pdo->prepare('INSERT INTO sale_items (sale_id, product_id, qty, unit_price) VALUES (?, ?, ?, ?)');
+        $ins = $pdo->prepare(
+            'INSERT INTO sale_items (branch_id, sale_id, product_id, qty, unit_price)
+             VALUES (?, ?, ?, ?, ?)'
+        );
         foreach ($lineItems as $li) {
-            $ins->execute([$saleId, $li['id'], $li['qty'], $li['unit_price']]);
+            $ins->execute([$branchId, $saleId, $li['id'], $li['qty'], $li['unit_price']]);
         }
 
         $pdo->commit();
 
         // return fresh stock for the touched products so the register UI syncs
-        $st = $pdo->prepare('SELECT id, stock FROM products WHERE id = ?');
+        $st = $pdo->prepare('SELECT id, stock FROM products WHERE id = ? AND branch_id = ?');
         $stocks = [];
         foreach ($lineItems as $li) {
-            $st->execute([$li['id']]);
+            $st->execute([$li['id'], $branchId]);
             $r = $st->fetch();
             $stocks[$li['id']] = (int)$r['stock'];
         }
@@ -744,13 +1197,8 @@ if ($method === 'POST' && $path === '/api/pos/sales') {
  * Used by the returns screen when the customer has no receipt:
  * the manager picks the sale by date/time instead of typing a code. */
 if ($method === 'GET' && $path === '/api/pos/sales/history') {
-    $token = bearer_token();
-    if (!$token) json_out(401, ['error' => 'auth', 'message' => 'Missing bearer token']);
-    try {
-        Jwt::verify($token, $cfg['audiences']['pos']);
-    } catch (RuntimeException $e) {
-        json_out(401, ['error' => 'auth', 'message' => 'Invalid token: ' . $e->getMessage()]);
-    }
+    $claims = require_pos_branch_claims($cfg);
+    $branchId = (int)$claims['branch_id'];
 
     $period = strtolower(trim((string)($_GET['period'] ?? 'today')));
     $from = trim((string)($_GET['from'] ?? ''));
@@ -760,8 +1208,8 @@ if ($method === 'GET' && $path === '/api/pos/sales/history') {
     $page = max(1, (int)($_GET['page'] ?? 1));
     $offset = ($page - 1) * $limit;
 
-    $where = [];
-    $args = [];
+    $where = ['s.branch_id = ?'];
+    $args = [$branchId];
     if ($period === 'today') {
         $where[] = 'DATE(s.created_at) = CURDATE()';
     } elseif ($period === 'yesterday') {
@@ -807,13 +1255,8 @@ if ($method === 'GET' && $path === '/api/pos/sales/history') {
 }
 
 if ($method === 'GET' && preg_match('#^/api/pos/sales/history/(\d+)$#', $path, $m)) {
-    $token = bearer_token();
-    if (!$token) json_out(401, ['error' => 'auth', 'message' => 'Missing bearer token']);
-    try {
-        Jwt::verify($token, $cfg['audiences']['pos']);
-    } catch (RuntimeException $e) {
-        json_out(401, ['error' => 'auth', 'message' => 'Invalid token: ' . $e->getMessage()]);
-    }
+    $claims = require_pos_branch_claims($cfg);
+    $branchId = (int)$claims['branch_id'];
 
     $saleId = (int)$m[1];
     $st = Db::pdo()->prepare(
@@ -821,10 +1264,10 @@ if ($method === 'GET' && preg_match('#^/api/pos/sales/history/(\d+)$#', $path, $
                 s.change_given, s.created_at, st.staff_code AS staff_code
            FROM sales s
       LEFT JOIN pos_staff st ON st.id = s.staff_id
-          WHERE s.id = ?
+          WHERE s.id = ? AND s.branch_id = ?
           LIMIT 1'
     );
-    $st->execute([$saleId]);
+    $st->execute([$saleId, $branchId]);
     $sale = $st->fetch();
     if (!$sale) json_out(404, ['error' => 'not_found', 'message' => 'Sale not found']);
 
@@ -832,15 +1275,16 @@ if ($method === 'GET' && preg_match('#^/api/pos/sales/history/(\d+)$#', $path, $
         'SELECT si.id, si.qty, si.unit_price, p.name, p.name_jp
            FROM sale_items si
       LEFT JOIN products p ON p.id = si.product_id
-          WHERE si.sale_id = ?
+          WHERE si.sale_id = ? AND si.branch_id = ?
        ORDER BY si.id'
     );
-    $st->execute([$saleId]);
+    $st->execute([$saleId, $branchId]);
     json_out(200, ['sale' => $sale, 'items' => $st->fetchAll()]);
 }
 
 if ($method === 'GET' && $path === '/api/pos/sales/recent') {
-    require_manager($cfg);
+    $claims = require_manager($cfg);
+    $branchId = (int)$claims['branch_id'];
     $limit = min(50, max(1, (int)($_GET['limit'] ?? 15)));
     $st = Db::pdo()->prepare(
         'SELECT s.id, s.receipt_no, s.total, s.payment_method, s.created_at,
@@ -848,16 +1292,18 @@ if ($method === 'GET' && $path === '/api/pos/sales/recent') {
                 (SELECT COUNT(*) FROM sale_items si WHERE si.sale_id = s.id) AS line_count
            FROM sales s
       LEFT JOIN pos_staff st ON st.id = s.staff_id
+          WHERE s.branch_id = ?
           ORDER BY s.id DESC
           LIMIT ' . $limit
     );
-    $st->execute();
+    $st->execute([$branchId]);
     json_out(200, ['sales' => $st->fetchAll()]);
 }
 
 /* GET /api/pos/returns/search — find the original sale by receipt no. */
 if ($method === 'GET' && $path === '/api/pos/returns/search') {
-    require_manager($cfg);
+    $claims = require_manager($cfg);
+    $branchId = (int)$claims['branch_id'];
     $receipt = trim((string)($_GET['receipt'] ?? ''));
     if ($receipt === '') {
         json_out(422, ['error' => 'validation', 'message' => 'Receipt number is required']);
@@ -869,10 +1315,10 @@ if ($method === 'GET' && $path === '/api/pos/returns/search') {
                 st.staff_code AS staff_code, st.full_name AS staff_name
            FROM sales s
       LEFT JOIN pos_staff st ON st.id = s.staff_id
-          WHERE s.receipt_no = ?
+          WHERE s.receipt_no = ? AND s.branch_id = ?
           LIMIT 1'
     );
-    $st->execute([$receipt]);
+    $st->execute([$receipt, $branchId]);
     $sale = $st->fetch();
     if (!$sale) {
         json_out(404, ['error' => 'not_found', 'message' => "No sale found for receipt “{$receipt}”"]);
@@ -887,10 +1333,10 @@ if ($method === 'GET' && $path === '/api/pos/returns/search') {
                            WHERE ri.sale_item_id = si.id), 0) AS returned_qty
            FROM sale_items si
       LEFT JOIN products p ON p.id = si.product_id
-          WHERE si.sale_id = ?
+          WHERE si.sale_id = ? AND si.branch_id = ?
        ORDER BY si.id'
     );
-    $st->execute([$sale['id']]);
+    $st->execute([$sale['id'], $branchId]);
     $items = $st->fetchAll();
     foreach ($items as &$it) {
         $it['returned_qty']   = (int)$it['returned_qty'];
@@ -904,6 +1350,7 @@ if ($method === 'GET' && $path === '/api/pos/returns/search') {
 /* POST /api/pos/returns — process a return and restore the stock. */
 if ($method === 'POST' && $path === '/api/pos/returns') {
     $claims = require_manager($cfg);
+    $branchId = (int)$claims['branch_id'];
 
     $b     = json_body();
     $saleId = (int)($b['saleId'] ?? 0);
@@ -923,8 +1370,10 @@ if ($method === 'POST' && $path === '/api/pos/returns') {
     $pdo->beginTransaction();
     try {
         // lock the original sale so a return can't race with a sale edit
-        $sel = $pdo->prepare('SELECT id, receipt_no FROM sales WHERE id = ? FOR UPDATE');
-        $sel->execute([$saleId]);
+        $sel = $pdo->prepare(
+            'SELECT id, receipt_no FROM sales WHERE id = ? AND branch_id = ? FOR UPDATE'
+        );
+        $sel->execute([$saleId, $branchId]);
         $sale = $sel->fetch();
         if (!$sale) throw new DomainException("Sale #{$saleId} not found");
 
@@ -932,14 +1381,18 @@ if ($method === 'POST' && $path === '/api/pos/returns') {
         $lockItem = $pdo->prepare(
             'SELECT id, product_id, qty, unit_price
                FROM sale_items
-              WHERE id = ? AND sale_id = ?
+              WHERE id = ? AND sale_id = ? AND branch_id = ?
               FOR UPDATE'
         );
         $sumReturned = $pdo->prepare(
             'SELECT COALESCE(SUM(qty), 0) FROM pos_return_items WHERE sale_item_id = ?'
         );
-        $prodName = $pdo->prepare('SELECT name FROM products WHERE id = ?');
-        $incStock = $pdo->prepare('UPDATE products SET stock = stock + ? WHERE id = ?');
+        $prodName = $pdo->prepare(
+            'SELECT name FROM products WHERE id = ? AND branch_id = ?'
+        );
+        $incStock = $pdo->prepare(
+            'UPDATE products SET stock = stock + ? WHERE id = ? AND branch_id = ?'
+        );
 
         $lines = [];
         $total = 0;
@@ -955,13 +1408,13 @@ if ($method === 'POST' && $path === '/api/pos/returns') {
             }
             $seen[$saleItemId] = true;
 
-            $lockItem->execute([$saleItemId, $saleId]);
+            $lockItem->execute([$saleItemId, $saleId, $branchId]);
             $row = $lockItem->fetch();
             if (!$row) {
                 throw new DomainException("Sale item #{$saleItemId} does not belong to this sale");
             }
 
-            $prodName->execute([$row['product_id']]);
+            $prodName->execute([$row['product_id'], $branchId]);
             $name = (string)($prodName->fetchColumn() ?: ('product #' . $row['product_id']));
 
             $sumReturned->execute([$saleItemId]);
@@ -974,7 +1427,7 @@ if ($method === 'POST' && $path === '/api/pos/returns') {
                 throw new DomainException("Too many units of “{$name}” — only {$remaining} left to return");
             }
 
-            $incStock->execute([$qty, (int)$row['product_id']]);
+            $incStock->execute([$qty, (int)$row['product_id'], $branchId]);
             $lines[] = [
                 'sale_item_id' => $saleItemId,
                 'product_id'   => (int)$row['product_id'],
@@ -988,29 +1441,32 @@ if ($method === 'POST' && $path === '/api/pos/returns') {
         $returnNo  = 'R-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
 
         $pdo->prepare(
-            'INSERT INTO pos_returns (sale_id, return_no, staff_id, reason, refund_method, total_refunded, tax_refunded)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO pos_returns (branch_id, sale_id, return_no, staff_id, reason, refund_method, total_refunded, tax_refunded)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([
-            $saleId, $returnNo, (int)$claims['sub'],
+            $branchId, $saleId, $returnNo, (int)$claims['sub'],
             $reason === '' ? null : $reason, $refund, $total, $taxRefund,
         ]);
         $returnId = (int)$pdo->lastInsertId();
 
         $ins = $pdo->prepare(
-            'INSERT INTO pos_return_items (return_id, sale_item_id, product_id, qty, unit_price)
-             VALUES (?, ?, ?, ?, ?)'
+            'INSERT INTO pos_return_items (branch_id, return_id, sale_item_id, product_id, qty, unit_price)
+             VALUES (?, ?, ?, ?, ?, ?)'
         );
         foreach ($lines as $l) {
-            $ins->execute([$returnId, $l['sale_item_id'], $l['product_id'], $l['qty'], $l['unit_price']]);
+            $ins->execute([
+                $branchId, $returnId, $l['sale_item_id'],
+                $l['product_id'], $l['qty'], $l['unit_price'],
+            ]);
         }
 
         $pdo->commit();
 
         // fresh stock for the touched products so the dashboard syncs
-        $st = $pdo->prepare('SELECT id, stock FROM products WHERE id = ?');
+        $st = $pdo->prepare('SELECT id, stock FROM products WHERE id = ? AND branch_id = ?');
         $stocks = [];
         foreach ($lines as $l) {
-            $st->execute([$l['product_id']]);
+            $st->execute([$l['product_id'], $branchId]);
             $r = $st->fetch();
             $stocks[$l['product_id']] = (int)$r['stock'];
         }
@@ -1045,7 +1501,8 @@ if ($method === 'POST' && $path === '/api/pos/returns') {
 
 /* GET /api/pos/returns — recent returns (audit list for the manager). */
 if ($method === 'GET' && $path === '/api/pos/returns') {
-    require_manager($cfg);
+    $claims = require_manager($cfg);
+    $branchId = (int)$claims['branch_id'];
     $limit = min(100, max(1, (int)($_GET['limit'] ?? 20)));
 
     $st = Db::pdo()->prepare(
@@ -1058,10 +1515,11 @@ if ($method === 'GET' && $path === '/api/pos/returns') {
            FROM pos_returns r
       LEFT JOIN sales s      ON s.id  = r.sale_id
       LEFT JOIN pos_staff st ON st.id = r.staff_id
+          WHERE r.branch_id = ?
           ORDER BY r.id DESC
           LIMIT ' . $limit
     );
-    $st->execute();
+    $st->execute([$branchId]);
     $rows = $st->fetchAll();
 
     json_out(200, ['returns' => $rows, 'count' => count($rows)]);
@@ -1127,7 +1585,7 @@ if ($method === 'POST' && ($path === '/api/admin/media/upload'
 $restaurantPosClaims = null;
 $restaurantPosToken = bearer_token();
 if ($restaurantPosToken) {
-    try { $restaurantPosClaims = Jwt::verify($restaurantPosToken, $cfg['audiences']['pos']); }
+    try { $restaurantPosClaims = require_pos_branch_claims($cfg); }
     catch (RuntimeException $e) { $restaurantPosClaims = null; }
 }
 $requireRestaurantStaff = function(bool $managerOnly = false) use (&$restaurantPosClaims): array {
@@ -1139,18 +1597,42 @@ $requireRestaurantStaff = function(bool $managerOnly = false) use (&$restaurantP
 };
 
 if ($method === 'GET' && $path === '/api/restaurant/menu') {
-    $rows = Db::pdo()->query("SELECT id,name,name_jp,description,price,image_url,category FROM restaurant_menu_items WHERE is_available=1 ORDER BY sort_order ASC,name ASC")->fetchAll();
+    $branchCode = strtoupper(trim((string)($_GET['branchCode'] ?? '')));
+    if ($branchCode === '') {
+        json_out(422, ['error' => 'validation', 'message' => 'branchCode is required']);
+    }
+    $branchSt = Db::pdo()->prepare(
+        'SELECT id FROM branches WHERE branch_code=? AND is_active=1'
+    );
+    $branchSt->execute([$branchCode]);
+    $branchId = (int)$branchSt->fetchColumn();
+    if ($branchId <= 0) {
+        json_out(404, ['error' => 'not_found', 'message' => 'Branch not found']);
+    }
+    $st = Db::pdo()->prepare(
+        'SELECT id,name,name_jp,description,price,image_url,category
+           FROM restaurant_menu_items
+          WHERE branch_id=? AND is_available=1
+          ORDER BY sort_order ASC,name ASC'
+    );
+    $st->execute([$branchId]);
+    $rows = $st->fetchAll();
     foreach ($rows as &$row) $row['price'] = (float)$row['price'];
     json_out(200, ['items' => $rows]);
 }
 
 if ($method === 'GET' && $path === '/api/restaurant/dashboard') {
-    $requireRestaurantStaff();
+    $claims = $requireRestaurantStaff();
+    $branchId = (int)$claims['branch_id'];
     $pdo = Db::pdo();
-    $today = $pdo->query("SELECT COUNT(*) AS orders_count, COALESCE(SUM(subtotal),0) AS total FROM restaurant_orders WHERE status='checked_out' AND DATE(checked_out_at)=CURDATE()")->fetch();
-    $active = $pdo->query("SELECT COUNT(*) AS orders_count FROM restaurant_orders WHERE status IN ('new','preparing','ready','served')")->fetch();
-    $tables = $pdo->query("SELECT COUNT(*) AS tables_count FROM restaurant_tables WHERE is_active=1")->fetch();
-    $menu = $pdo->query("SELECT COUNT(*) AS items_count FROM restaurant_menu_items WHERE is_available=1")->fetch();
+    $st = $pdo->prepare("SELECT COUNT(*) AS orders_count, COALESCE(SUM(subtotal),0) AS total FROM restaurant_orders WHERE branch_id=? AND status='checked_out' AND DATE(checked_out_at)=CURDATE()");
+    $st->execute([$branchId]); $today = $st->fetch();
+    $st = $pdo->prepare("SELECT COUNT(*) AS orders_count FROM restaurant_orders WHERE branch_id=? AND status IN ('new','preparing','ready','served')");
+    $st->execute([$branchId]); $active = $st->fetch();
+    $st = $pdo->prepare("SELECT COUNT(*) AS tables_count FROM restaurant_tables WHERE branch_id=? AND is_active=1");
+    $st->execute([$branchId]); $tables = $st->fetch();
+    $st = $pdo->prepare("SELECT COUNT(*) AS items_count FROM restaurant_menu_items WHERE branch_id=? AND is_available=1");
+    $st->execute([$branchId]); $menu = $st->fetch();
     json_out(200, [
         'todayOrders' => (int)$today['orders_count'],
         'todayTotal' => (float)$today['total'],
@@ -1162,13 +1644,127 @@ if ($method === 'GET' && $path === '/api/restaurant/dashboard') {
 
 if ($method === 'GET' && preg_match('#^/api/restaurant/table/(.+)$#', $path, $tm)) {
     $token = urldecode($tm[1]);
-    $stmt = Db::pdo()->prepare("SELECT id,table_number,qr_token,is_active FROM restaurant_tables WHERE qr_token=?");
+    $stmt = Db::pdo()->prepare(
+        'SELECT t.id,t.branch_id,t.table_number,t.qr_token,t.is_active,
+                b.name AS branch_name
+           FROM restaurant_tables t
+           JOIN branches b ON b.id=t.branch_id
+          WHERE t.qr_token=?'
+    );
     $stmt->execute([$token]);
     $table = $stmt->fetch();
     if (!$table || !(bool)$table['is_active']) json_out(404, ['error' => 'not_found', 'message' => 'Table not found']);
-    $items = Db::pdo()->query("SELECT id,name,name_jp,description,price,image_url,category FROM restaurant_menu_items WHERE is_available=1 ORDER BY sort_order ASC,name ASC")->fetchAll();
+    $menuSt = Db::pdo()->prepare(
+        'SELECT id,name,name_jp,description,price,image_url,category
+           FROM restaurant_menu_items
+          WHERE branch_id=? AND is_available=1
+          ORDER BY sort_order ASC,name ASC'
+    );
+    $menuSt->execute([$table['branch_id']]);
+    $items = $menuSt->fetchAll();
     foreach ($items as &$item) $item['price'] = (float)$item['price'];
     json_out(200, ['table' => $table, 'items' => $items]);
+}
+
+/* Staff-created takeaway / parcel order. No table/session required. */
+if ($method === 'POST' && $path === '/api/restaurant/takeaway/orders') {
+    $claims = $requireRestaurantStaff();
+    $branchId = (int)$claims['branch_id'];
+    $body = json_body();
+    $items = is_array($body['items'] ?? null) ? $body['items'] : [];
+    $customerName = trim((string)($body['customerName'] ?? ''));
+    $customerPhone = trim((string)($body['customerPhone'] ?? ''));
+    $note = trim((string)($body['note'] ?? ''));
+    $payment = trim((string)($body['paymentMethod'] ?? 'cash'));
+    if (!$items) json_out(422, ['error' => 'validation', 'message' => 'Select at least one menu item']);
+    if (!in_array($payment, ['cash','card','emoney','qr'], true)) {
+        json_out(422, ['error' => 'validation', 'message' => 'Invalid payment method']);
+    }
+    if (mb_strlen($customerName) > 120 || mb_strlen($customerPhone) > 32 || mb_strlen($note) > 255) {
+        json_out(422, ['error' => 'validation', 'message' => 'Customer or note is too long']);
+    }
+
+    $pdo = Db::pdo();
+    $pdo->beginTransaction();
+    try {
+        $subtotal = 0.0;
+        $lines = [];
+        $menuStmt = $pdo->prepare(
+            'SELECT id,name,description,price,is_available
+               FROM restaurant_menu_items
+              WHERE id=? AND branch_id=?'
+        );
+        foreach ($items as $input) {
+            $id = (int)($input['id'] ?? 0);
+            $qty = (int)($input['qty'] ?? 0);
+            if ($id <= 0 || $qty <= 0) throw new RuntimeException('Invalid cart item');
+            $menuStmt->execute([$id, $branchId]);
+            $menu = $menuStmt->fetch();
+            if (!$menu || !(bool)$menu['is_available']) throw new RuntimeException('Menu item unavailable');
+            $price = (float)$menu['price'];
+            $subtotal += $price * $qty;
+            $lines[] = [
+                'id' => $id,
+                'name' => $menu['name'],
+                'description' => $menu['description'] ?? '',
+                'price' => $price,
+                'qty' => $qty,
+            ];
+        }
+        $orderNo = 'TW-' . date('Ymd') . '-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
+        $insert = $pdo->prepare(
+            'INSERT INTO restaurant_orders
+             (branch_id,order_type,table_id,order_no,customer_name,customer_phone,
+              customer_note,subtotal,status,payment_method,checked_out_at)
+             VALUES (?, "takeaway", NULL, ?, ?, ?, ?, ?, "checked_out", ?, CURRENT_TIMESTAMP)'
+        );
+        $insert->execute([
+            $branchId, $orderNo, $customerName ?: null, $customerPhone ?: null,
+            $note ?: null, $subtotal, $payment,
+        ]);
+        $orderId = (int)$pdo->lastInsertId();
+        $itemInsert = $pdo->prepare(
+            'INSERT INTO restaurant_order_items
+             (branch_id,order_id,menu_item_id,name,description,unit_price,qty,line_total)
+             VALUES (?,?,?,?,?,?,?,?)'
+        );
+        foreach ($lines as $line) {
+            $itemInsert->execute([
+                $branchId, $orderId, $line['id'], $line['name'],
+                $line['description'], $line['price'], $line['qty'],
+                $line['price'] * $line['qty'],
+            ]);
+        }
+        $pdo->commit();
+        json_out(201, [
+            'order' => [
+                'id' => $orderId,
+                'branch_id' => $branchId,
+                'order_type' => 'takeaway',
+                'order_no' => $orderNo,
+                'customer_name' => $customerName ?: null,
+                'customer_phone' => $customerPhone ?: null,
+                'customer_note' => $note ?: null,
+                'subtotal' => $subtotal,
+                'status' => 'checked_out',
+                'payment_method' => $payment,
+                'created_at' => date('c'),
+                'items' => array_map(
+                    static fn($line) => [
+                        'name' => $line['name'],
+                        'description' => $line['description'],
+                        'qty' => $line['qty'],
+                        'unit_price' => $line['price'],
+                        'line_total' => $line['price'] * $line['qty'],
+                    ],
+                    $lines
+                ),
+            ],
+        ]);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        json_out(422, ['error' => 'validation', 'message' => $e->getMessage()]);
+    }
 }
 
 if ($method === 'POST' && $path === '/api/restaurant/orders') {
@@ -1179,7 +1775,9 @@ if ($method === 'POST' && $path === '/api/restaurant/orders') {
     if ($tableToken === '') json_out(422, ['error' => 'validation', 'message' => 'Table is required']);
     if (!$items && $note === '') json_out(422, ['error' => 'validation', 'message' => 'Select a menu item or enter a kitchen note']);
 
-    $stmt = Db::pdo()->prepare("SELECT id,table_number,is_active FROM restaurant_tables WHERE qr_token=?");
+    $stmt = Db::pdo()->prepare(
+        'SELECT id,branch_id,table_number,is_active FROM restaurant_tables WHERE qr_token=?'
+    );
     $stmt->execute([$tableToken]);
     $table = $stmt->fetch();
     if (!$table || !(bool)$table['is_active']) json_out(404, ['error' => 'not_found', 'message' => 'Table not found']);
@@ -1189,35 +1787,67 @@ if ($method === 'POST' && $path === '/api/restaurant/orders') {
     try {
         $subtotal = 0.0;
         $lines = [];
-        $menuStmt = $pdo->prepare("SELECT id,name,price,is_available FROM restaurant_menu_items WHERE id=?");
+        $menuStmt = $pdo->prepare(
+            'SELECT id,name,description,price,is_available FROM restaurant_menu_items
+              WHERE id=? AND branch_id=?'
+        );
         foreach ($items as $input) {
             $id = (int)($input['id'] ?? 0);
             $qty = (int)($input['qty'] ?? 0);
             if ($id <= 0 || $qty <= 0) throw new RuntimeException('Invalid cart item');
-            $menuStmt->execute([$id]);
+            $menuStmt->execute([$id, (int)$table['branch_id']]);
             $menu = $menuStmt->fetch();
             if (!$menu || !(bool)$menu['is_available']) throw new RuntimeException('Menu item unavailable');
             $price = (float)$menu['price'];
             $subtotal += $price * $qty;
-            $lines[] = ['id' => $id, 'name' => $menu['name'], 'price' => $price, 'qty' => $qty];
+            $lines[] = [
+                'id' => $id,
+                'name' => $menu['name'],
+                'description' => $menu['description'] ?? '',
+                'price' => $price,
+                'qty' => $qty,
+            ];
         }
         $orderNo = 'R-' . date('Ymd') . '-' . strtoupper(substr(bin2hex(random_bytes(4)), 0, 6));
-        $sessionStmt = $pdo->prepare("SELECT id FROM restaurant_sessions WHERE table_id=? AND status IN ('open','bill_requested') ORDER BY id DESC LIMIT 1");
-        $sessionStmt->execute([(int)$table['id']]);
+        $sessionStmt = $pdo->prepare(
+            'SELECT id FROM restaurant_sessions
+              WHERE table_id=? AND branch_id=? AND status IN ("open","bill_requested")
+              ORDER BY id DESC LIMIT 1'
+        );
+        $sessionStmt->execute([(int)$table['id'], (int)$table['branch_id']]);
         $session = $sessionStmt->fetch();
         if (!$session) {
-            $pdo->prepare("INSERT INTO restaurant_sessions (table_id,status) VALUES (?,'open')")->execute([(int)$table['id']]);
+            $pdo->prepare(
+                'INSERT INTO restaurant_sessions (branch_id,table_id,status)
+                 VALUES (?,?,"open")'
+            )->execute([(int)$table['branch_id'], (int)$table['id']]);
             $sessionId = (int)$pdo->lastInsertId();
         } else {
             $sessionId = (int)$session['id'];
         }
-        $insert = $pdo->prepare("INSERT INTO restaurant_orders (table_id,session_id,order_no,customer_note,subtotal,status) VALUES (?,?,?,?,?, 'new')");
-        $insert->execute([(int)$table['id'], $sessionId, $orderNo, trim((string)($body['note'] ?? '')) ?: null, $subtotal]);
+        $insert = $pdo->prepare(
+            'INSERT INTO restaurant_orders
+             (branch_id,table_id,session_id,order_no,customer_note,subtotal,status)
+             VALUES (?,?,?,?,?,?, "new")'
+        );
+        $insert->execute([
+            (int)$table['branch_id'], (int)$table['id'], $sessionId,
+            $orderNo, trim((string)($body['note'] ?? '')) ?: null, $subtotal,
+        ]);
         $orderId = (int)$pdo->lastInsertId();
-        $itemInsert = $pdo->prepare("INSERT INTO restaurant_order_items (order_id,menu_item_id,name,unit_price,qty,line_total) VALUES (?,?,?,?,?,?)");
+        $itemInsert = $pdo->prepare(
+            'INSERT INTO restaurant_order_items
+             (branch_id,order_id,menu_item_id,name,description,unit_price,qty,line_total)
+             VALUES (?,?,?,?,?,?,?,?)'
+        );
         foreach ($lines as $line) {
-            $itemInsert->execute([$orderId, $line['id'], $line['name'], $line['price'], $line['qty'], $line['price'] * $line['qty']]);
+            $itemInsert->execute([
+                (int)$table['branch_id'], $orderId, $line['id'], $line['name'],
+                $line['description'], $line['price'], $line['qty'],
+                $line['price'] * $line['qty'],
+            ]);
         }
+
         $pdo->commit();
         json_out(201, ['orderNo' => $orderNo, 'tableNumber' => $table['table_number'], 'subtotal' => $subtotal]);
     } catch (Throwable $e) {
@@ -1231,32 +1861,45 @@ if ($method === 'POST' && $path === '/api/restaurant/sessions/request-bill') {
     $body = json_body();
     $tableToken = trim((string)($body['tableToken'] ?? ''));
     if ($tableToken === '') json_out(422, ['error' => 'validation', 'message' => 'Table is required']);
-    $tableStmt = Db::pdo()->prepare("SELECT id,table_number FROM restaurant_tables WHERE qr_token=? AND is_active=1");
+    $tableStmt = Db::pdo()->prepare(
+        'SELECT id,branch_id,table_number FROM restaurant_tables
+          WHERE qr_token=? AND is_active=1'
+    );
     $tableStmt->execute([$tableToken]);
     $table = $tableStmt->fetch();
     if (!$table) json_out(404, ['error' => 'not_found', 'message' => 'Table not found']);
-    $sessionStmt = Db::pdo()->prepare("SELECT id FROM restaurant_sessions WHERE table_id=? AND status IN ('open','bill_requested') ORDER BY id DESC LIMIT 1");
-    $sessionStmt->execute([(int)$table['id']]);
+    $sessionStmt = Db::pdo()->prepare(
+        'SELECT id FROM restaurant_sessions
+          WHERE table_id=? AND branch_id=? AND status IN ("open","bill_requested")
+          ORDER BY id DESC LIMIT 1'
+    );
+    $sessionStmt->execute([(int)$table['id'], (int)$table['branch_id']]);
     $session = $sessionStmt->fetch();
     if (!$session) json_out(404, ['error' => 'not_found', 'message' => 'No active table session']);
-    Db::pdo()->prepare("UPDATE restaurant_sessions SET status='bill_requested',bill_requested_at=COALESCE(bill_requested_at,CURRENT_TIMESTAMP) WHERE id=?")
-        ->execute([(int)$session['id']]);
+    Db::pdo()->prepare(
+        'UPDATE restaurant_sessions SET status="bill_requested",
+         bill_requested_at=COALESCE(bill_requested_at,CURRENT_TIMESTAMP)
+         WHERE id=? AND branch_id=?'
+    )->execute([(int)$session['id'], (int)$table['branch_id']]);
     json_out(200, ['ok' => true, 'tableNumber' => $table['table_number']]);
 }
 
 if ($method === 'GET' && $path === '/api/restaurant/sessions') {
-    $requireRestaurantStaff();
-    $rows = Db::pdo()->query("
+    $claims = $requireRestaurantStaff();
+    $branchId = (int)$claims['branch_id'];
+    $st = Db::pdo()->prepare("
         SELECT s.id,s.status,s.bill_requested_at,t.id AS table_id,t.table_number,
                COALESCE(SUM(o.subtotal),0) AS subtotal,
                COUNT(o.id) AS order_count
         FROM restaurant_sessions s
         JOIN restaurant_tables t ON t.id=s.table_id
         LEFT JOIN restaurant_orders o ON o.session_id=s.id AND o.status!='cancelled'
-        WHERE s.status IN ('open','bill_requested')
+        WHERE s.branch_id=? AND s.status IN ('open','bill_requested')
         GROUP BY s.id,t.id,t.table_number,s.status,s.bill_requested_at
         ORDER BY s.status='bill_requested' DESC,s.updated_at DESC
-    ")->fetchAll();
+    ");
+    $st->execute([$branchId]);
+    $rows = $st->fetchAll();
     foreach ($rows as &$row) {
         $row['subtotal'] = (float)$row['subtotal'];
         $row['order_count'] = (int)$row['order_count'];
@@ -1265,22 +1908,42 @@ if ($method === 'GET' && $path === '/api/restaurant/sessions') {
 }
 
 if ($method === 'GET' && preg_match('#^/api/restaurant/bills/by-table/(.+)$#', $path, $bm)) {
-    $requireRestaurantStaff();
+    $claims = $requireRestaurantStaff();
+    $branchId = (int)$claims['branch_id'];
     $tableNumber = urldecode($bm[1]);
-    $tableStmt = Db::pdo()->prepare("SELECT id,table_number FROM restaurant_tables WHERE table_number=?");
-    $tableStmt->execute([$tableNumber]);
+    $tableStmt = Db::pdo()->prepare(
+        'SELECT id,table_number FROM restaurant_tables
+          WHERE table_number=? AND branch_id=?'
+    );
+    $tableStmt->execute([$tableNumber, $branchId]);
     $table = $tableStmt->fetch();
     if (!$table) json_out(404, ['error' => 'not_found', 'message' => 'Table not found']);
-    $sessionStmt = Db::pdo()->prepare("SELECT id,status,bill_requested_at FROM restaurant_sessions WHERE table_id=? AND status IN ('open','bill_requested') ORDER BY id DESC LIMIT 1");
-    $sessionStmt->execute([(int)$table['id']]);
+    $sessionStmt = Db::pdo()->prepare(
+        'SELECT id,status,bill_requested_at FROM restaurant_sessions
+          WHERE table_id=? AND branch_id=? AND status IN ("open","bill_requested")
+          ORDER BY id DESC LIMIT 1'
+    );
+    $sessionStmt->execute([(int)$table['id'], $branchId]);
     $session = $sessionStmt->fetch();
     if (!$session) json_out(404, ['error' => 'not_found', 'message' => 'No active bill for this table']);
 
-    $orderStmt = Db::pdo()->prepare("SELECT id,order_no,customer_note,subtotal,status,created_at FROM restaurant_orders WHERE session_id=? AND status!='cancelled' ORDER BY created_at");
-    $orderStmt->execute([(int)$session['id']]);
+    $orderStmt = Db::pdo()->prepare(
+        'SELECT id,order_no,customer_note,subtotal,status,created_at
+           FROM restaurant_orders
+          WHERE session_id=? AND branch_id=? AND status!="cancelled"
+          ORDER BY created_at'
+    );
+    $orderStmt->execute([(int)$session['id'], $branchId]);
     $orders = $orderStmt->fetchAll();
-    $itemStmt = Db::pdo()->prepare("SELECT name,SUM(qty) AS qty,SUM(line_total) AS line_total FROM restaurant_order_items WHERE order_id IN (SELECT id FROM restaurant_orders WHERE session_id=? AND status!='cancelled') GROUP BY name ORDER BY name");
-    $itemStmt->execute([(int)$session['id']]);
+    $itemStmt = Db::pdo()->prepare(
+        'SELECT name,SUM(qty) AS qty,SUM(line_total) AS line_total
+           FROM restaurant_order_items
+          WHERE branch_id=? AND order_id IN (
+             SELECT id FROM restaurant_orders
+              WHERE session_id=? AND branch_id=? AND status!="cancelled"
+          ) GROUP BY name ORDER BY name'
+    );
+    $itemStmt->execute([$branchId, (int)$session['id'], $branchId]);
     $items = $itemStmt->fetchAll();
     $notes = [];
     $total = 0.0;
@@ -1297,14 +1960,22 @@ if ($method === 'GET' && preg_match('#^/api/restaurant/bills/by-table/(.+)$#', $
 }
 
 if ($method === 'POST' && preg_match('#^/api/restaurant/bills/by-table/(.+)/checkout$#', $path, $bc)) {
-    $requireRestaurantStaff();
+    $claims = $requireRestaurantStaff();
+    $branchId = (int)$claims['branch_id'];
     $tableNumber = urldecode($bc[1]);
-    $tableStmt = Db::pdo()->prepare("SELECT id,table_number FROM restaurant_tables WHERE table_number=?");
-    $tableStmt->execute([$tableNumber]);
+    $tableStmt = Db::pdo()->prepare(
+        'SELECT id,table_number FROM restaurant_tables
+          WHERE table_number=? AND branch_id=?'
+    );
+    $tableStmt->execute([$tableNumber, $branchId]);
     $table = $tableStmt->fetch();
     if (!$table) json_out(404, ['error' => 'not_found', 'message' => 'Table not found']);
-    $sessionStmt = Db::pdo()->prepare("SELECT id,status FROM restaurant_sessions WHERE table_id=? AND status IN ('open','bill_requested') ORDER BY id DESC LIMIT 1");
-    $sessionStmt->execute([(int)$table['id']]);
+    $sessionStmt = Db::pdo()->prepare(
+        'SELECT id,status FROM restaurant_sessions
+          WHERE table_id=? AND branch_id=? AND status IN ("open","bill_requested")
+          ORDER BY id DESC LIMIT 1'
+    );
+    $sessionStmt->execute([(int)$table['id'], $branchId]);
     $session = $sessionStmt->fetch();
     if (!$session) json_out(404, ['error' => 'not_found', 'message' => 'No active bill for this table']);
 
@@ -1312,11 +1983,23 @@ if ($method === 'POST' && preg_match('#^/api/restaurant/bills/by-table/(.+)/chec
     $pdo->beginTransaction();
     try {
         $payment = trim((string)(json_body()['paymentMethod'] ?? 'cash'));
-        $itemStmt = $pdo->prepare("SELECT name,SUM(qty) AS qty,SUM(line_total) AS line_total FROM restaurant_order_items WHERE order_id IN (SELECT id FROM restaurant_orders WHERE session_id=? AND status!='cancelled') GROUP BY name ORDER BY name");
-        $itemStmt->execute([(int)$session['id']]);
+        $itemStmt = $pdo->prepare(
+            'SELECT name,SUM(qty) AS qty,SUM(line_total) AS line_total
+               FROM restaurant_order_items
+              WHERE branch_id=? AND order_id IN (
+                 SELECT id FROM restaurant_orders
+                  WHERE session_id=? AND branch_id=? AND status!="cancelled"
+              ) GROUP BY name ORDER BY name'
+        );
+        $itemStmt->execute([$branchId, (int)$session['id'], $branchId]);
         $items = $itemStmt->fetchAll();
-        $orderStmt = $pdo->prepare("SELECT id,order_no,customer_note,subtotal,status,created_at FROM restaurant_orders WHERE session_id=? AND status!='cancelled' ORDER BY created_at");
-        $orderStmt->execute([(int)$session['id']]);
+        $orderStmt = $pdo->prepare(
+            'SELECT id,order_no,customer_note,subtotal,status,created_at
+               FROM restaurant_orders
+              WHERE session_id=? AND branch_id=? AND status!="cancelled"
+              ORDER BY created_at'
+        );
+        $orderStmt->execute([(int)$session['id'], $branchId]);
         $orders = $orderStmt->fetchAll();
         $total = 0.0;
         $notes = [];
@@ -1324,10 +2007,16 @@ if ($method === 'POST' && preg_match('#^/api/restaurant/bills/by-table/(.+)/chec
             $total += (float)$order['subtotal'];
             if (trim((string)$order['customer_note']) !== '') $notes[] = trim((string)$order['customer_note']);
         }
-        $pdo->prepare("UPDATE restaurant_orders SET status='checked_out',payment_method=?,checked_out_at=CURRENT_TIMESTAMP WHERE session_id=? AND status!='cancelled'")
-            ->execute([$payment,(int)$session['id']]);
-        $pdo->prepare("UPDATE restaurant_sessions SET status='checked_out',payment_method=?,checked_out_at=CURRENT_TIMESTAMP WHERE id=?")
-            ->execute([$payment,(int)$session['id']]);
+        $pdo->prepare(
+            'UPDATE restaurant_orders SET status="checked_out",payment_method=?,
+             checked_out_at=CURRENT_TIMESTAMP
+             WHERE session_id=? AND branch_id=? AND status!="cancelled"'
+        )->execute([$payment,(int)$session['id'],$branchId]);
+        $pdo->prepare(
+            'UPDATE restaurant_sessions SET status="checked_out",payment_method=?,
+             checked_out_at=CURRENT_TIMESTAMP
+             WHERE id=? AND branch_id=?'
+        )->execute([$payment,(int)$session['id'],$branchId]);
         $pdo->commit();
         foreach ($items as &$item) { $item['qty']=(int)$item['qty']; $item['line_total']=(float)$item['line_total']; }
         json_out(200, ['table' => $table, 'sessionId' => (int)$session['id'], 'orders' => $orders, 'items' => $items, 'notes' => $notes, 'total' => $total, 'paymentMethod' => $payment]);
@@ -1338,18 +2027,25 @@ if ($method === 'POST' && preg_match('#^/api/restaurant/bills/by-table/(.+)/chec
 }
 
 if ($method === 'GET' && $path === '/api/restaurant/orders') {
-    $requireRestaurantStaff();
+    $claims = $requireRestaurantStaff();
+    $branchId = (int)$claims['branch_id'];
     $status = trim((string)($_GET['status'] ?? ''));
-    $sql = "SELECT o.*,t.table_number FROM restaurant_orders o JOIN restaurant_tables t ON t.id=o.table_id";
-    $params = [];
-    if ($status !== '') { $sql .= " WHERE o.status=?"; $params[] = $status; }
+    $sql = "SELECT o.*,t.table_number
+              FROM restaurant_orders o
+         LEFT JOIN restaurant_tables t ON t.id=o.table_id
+             WHERE o.branch_id=?";
+    $params = [$branchId];
+    if ($status !== '') { $sql .= " AND o.status=?"; $params[] = $status; }
     $sql .= " ORDER BY o.created_at DESC";
     $stmt = Db::pdo()->prepare($sql);
     $stmt->execute($params);
     $orders = $stmt->fetchAll();
-    $itemStmt = Db::pdo()->prepare("SELECT name,qty,unit_price,line_total FROM restaurant_order_items WHERE order_id=?");
+    $itemStmt = Db::pdo()->prepare(
+        'SELECT name,description,qty,unit_price,line_total
+           FROM restaurant_order_items WHERE order_id=? AND branch_id=?'
+    );
     foreach ($orders as &$order) {
-        $itemStmt->execute([(int)$order['id']]);
+        $itemStmt->execute([(int)$order['id'], $branchId]);
         $order['items'] = $itemStmt->fetchAll();
         $order['subtotal'] = (float)$order['subtotal'];
     }
@@ -1357,33 +2053,47 @@ if ($method === 'GET' && $path === '/api/restaurant/orders') {
 }
 
 if ($method === 'PATCH' && preg_match('#^/api/restaurant/orders/([0-9]+)/status$#', $path, $sm)) {
-    $requireRestaurantStaff();
+    $claims = $requireRestaurantStaff();
+    $branchId = (int)$claims['branch_id'];
     $status = trim((string)(json_body()['status'] ?? ''));
     if (!in_array($status, ['new','preparing','ready','served','cancelled','checked_out'], true)) {
         json_out(422, ['error' => 'validation', 'message' => 'Invalid status']);
     }
-    $stmt = Db::pdo()->prepare("UPDATE restaurant_orders SET status=? WHERE id=?");
-    $stmt->execute([$status, (int)$sm[1]]);
+    $stmt = Db::pdo()->prepare(
+        'UPDATE restaurant_orders SET status=? WHERE id=? AND branch_id=?'
+    );
+    $stmt->execute([$status, (int)$sm[1], $branchId]);
     json_out(200, ['ok' => true]);
 }
 
 if ($method === 'POST' && preg_match('#^/api/restaurant/orders/([0-9]+)/checkout$#', $path, $cm)) {
-    $requireRestaurantStaff();
+    $claims = $requireRestaurantStaff();
+    $branchId = (int)$claims['branch_id'];
     $body = json_body();
     $payment = trim((string)($body['paymentMethod'] ?? 'cash'));
-    $stmt = Db::pdo()->prepare("UPDATE restaurant_orders SET status='checked_out',payment_method=?,checked_out_at=CURRENT_TIMESTAMP WHERE id=?");
-    $stmt->execute([$payment, (int)$cm[1]]);
+    $stmt = Db::pdo()->prepare(
+        'UPDATE restaurant_orders SET status="checked_out",payment_method=?,
+         checked_out_at=CURRENT_TIMESTAMP WHERE id=? AND branch_id=?'
+    );
+    $stmt->execute([$payment, (int)$cm[1], $branchId]);
     json_out(200, ['ok' => true]);
 }
 
 if ($method === 'GET' && $path === '/api/restaurant/tables') {
-    $requireRestaurantStaff();
-    $rows = Db::pdo()->query("SELECT id,table_number,qr_token,is_active FROM restaurant_tables ORDER BY CAST(table_number AS UNSIGNED),table_number")->fetchAll();
+    $claims = $requireRestaurantStaff();
+    $branchId = (int)$claims['branch_id'];
+    $st = Db::pdo()->prepare(
+        'SELECT id,table_number,qr_token,is_active FROM restaurant_tables
+          WHERE branch_id=? ORDER BY CAST(table_number AS UNSIGNED),table_number'
+    );
+    $st->execute([$branchId]);
+    $rows = $st->fetchAll();
     json_out(200, ['tables' => $rows]);
 }
 
 if ($method === 'POST' && $path === '/api/restaurant/tables') {
-    $requireRestaurantStaff(true);
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
     $body = json_body();
     $number = trim((string)($body['tableNumber'] ?? ''));
     if ($number === '') json_out(422, ['error' => 'validation', 'message' => 'Table number required']);
@@ -1392,25 +2102,34 @@ if ($method === 'POST' && $path === '/api/restaurant/tables') {
         random_int(0,0xffff),random_int(0,0xffff),random_int(0,0xffff),
         random_int(0,0xffff),random_int(0,0xffff));
     try {
-        $stmt = Db::pdo()->prepare("INSERT INTO restaurant_tables (table_number,qr_token) VALUES (?,?)");
-        $stmt->execute([$number,$token]);
+        $stmt = Db::pdo()->prepare(
+            'INSERT INTO restaurant_tables (branch_id,table_number,qr_token)
+             VALUES (?,?,?)'
+        );
+        $stmt->execute([$branchId,$number,$token]);
         json_out(201, ['id' => (int)Db::pdo()->lastInsertId(), 'tableNumber' => $number, 'qrToken' => $token]);
     } catch (PDOException $e) { json_out(422, ['error' => 'validation', 'message' => 'Table number or QR token already exists']); }
 }
 
 if ($method === 'DELETE' && preg_match('#^/api/restaurant/tables/([0-9]+)$#', $path, $tm)) {
-    $requireRestaurantStaff(true);
-    Db::pdo()->prepare("DELETE FROM restaurant_tables WHERE id=?")->execute([(int)$tm[1]]);
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
+    Db::pdo()->prepare(
+        'DELETE FROM restaurant_tables WHERE id=? AND branch_id=?'
+    )->execute([(int)$tm[1], $branchId]);
     json_out(200, ['ok' => true]);
 }
 
 if ($method === 'PATCH' && preg_match('#^/api/restaurant/tables/([0-9]+)$#', $path, $tm)) {
-    $requireRestaurantStaff(true);
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
     $number = trim((string)(json_body()['tableNumber'] ?? ''));
     if ($number === '') json_out(422, ['error' => 'validation', 'message' => 'Table number required']);
     try {
-        $stmt = Db::pdo()->prepare("UPDATE restaurant_tables SET table_number=? WHERE id=?");
-        $stmt->execute([$number, (int)$tm[1]]);
+        $stmt = Db::pdo()->prepare(
+            'UPDATE restaurant_tables SET table_number=? WHERE id=? AND branch_id=?'
+        );
+        $stmt->execute([$number, (int)$tm[1], $branchId]);
         json_out(200, ['ok' => true]);
     } catch (PDOException $e) {
         json_out(422, ['error' => 'validation', 'message' => 'Table number already exists']);
@@ -1418,30 +2137,51 @@ if ($method === 'PATCH' && preg_match('#^/api/restaurant/tables/([0-9]+)$#', $pa
 }
 
 if ($method === 'GET' && $path === '/api/restaurant/menu/manage') {
-    $requireRestaurantStaff();
-    $rows = Db::pdo()->query("SELECT * FROM restaurant_menu_items ORDER BY sort_order ASC,name ASC")->fetchAll();
+    $claims = $requireRestaurantStaff();
+    $branchId = (int)$claims['branch_id'];
+    $st = Db::pdo()->prepare(
+        'SELECT * FROM restaurant_menu_items
+          WHERE branch_id=? ORDER BY sort_order ASC,name ASC'
+    );
+    $st->execute([$branchId]);
+    $rows = $st->fetchAll();
     foreach ($rows as &$row) $row['price'] = (float)$row['price'];
     json_out(200, ['items' => $rows]);
 }
 
 if ($method === 'POST' && $path === '/api/restaurant/menu/manage') {
-    $requireRestaurantStaff(true);
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
     $b = json_body();
     $name = trim((string)($b['name'] ?? ''));
     $price = (float)($b['price'] ?? 0);
     if ($name === '' || $price < 0) json_out(422, ['error' => 'validation', 'message' => 'Name and valid price required']);
-    $stmt = Db::pdo()->prepare("INSERT INTO restaurant_menu_items (name,name_jp,description,price,image_url,category,is_available,sort_order) VALUES (?,?,?,?,?,?,?,?)");
-    $stmt->execute([$name,trim((string)($b['nameJp'] ?? '')) ?: null,trim((string)($b['description'] ?? '')) ?: null,$price,trim((string)($b['imageUrl'] ?? '')) ?: null,trim((string)($b['category'] ?? '')) ?: null,(int)($b['isAvailable'] ?? 1),(int)($b['sortOrder'] ?? 0)]);
+    $stmt = Db::pdo()->prepare(
+        'INSERT INTO restaurant_menu_items
+         (branch_id,name,name_jp,description,price,image_url,category,is_available,sort_order)
+         VALUES (?,?,?,?,?,?,?,?,?)'
+    );
+    $stmt->execute([
+        $branchId,$name,trim((string)($b['nameJp'] ?? '')) ?: null,
+        trim((string)($b['description'] ?? '')) ?: null,$price,
+        trim((string)($b['imageUrl'] ?? '')) ?: null,
+        trim((string)($b['category'] ?? '')) ?: null,
+        (int)($b['isAvailable'] ?? 1),(int)($b['sortOrder'] ?? 0),
+    ]);
     json_out(201, ['id' => (int)Db::pdo()->lastInsertId()]);
 }
 
 if ($method === 'PATCH' && preg_match('#^/api/restaurant/menu/manage/([0-9]+)$#', $path, $mm)) {
-    $requireRestaurantStaff(true);
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
     $b = json_body();
     $name = trim((string)($b['name'] ?? ''));
     $price = (float)($b['price'] ?? -1);
     if ($name === '' || $price < 0) json_out(422, ['error' => 'validation', 'message' => 'Name and valid price required']);
-    $stmt = Db::pdo()->prepare("UPDATE restaurant_menu_items SET name=?,name_jp=?,description=?,price=?,image_url=?,category=?,is_available=?,sort_order=? WHERE id=?");
+    $stmt = Db::pdo()->prepare(
+        'UPDATE restaurant_menu_items SET name=?,name_jp=?,description=?,price=?,
+         image_url=?,category=?,is_available=?,sort_order=? WHERE id=? AND branch_id=?'
+    );
     $stmt->execute([
         $name,
         trim((string)($b['nameJp'] ?? '')) ?: null,
@@ -1452,13 +2192,17 @@ if ($method === 'PATCH' && preg_match('#^/api/restaurant/menu/manage/([0-9]+)$#'
         (int)($b['isAvailable'] ?? 1),
         (int)($b['sortOrder'] ?? 0),
         (int)$mm[1],
+        $branchId,
     ]);
     json_out(200, ['ok' => true]);
 }
 
 if ($method === 'DELETE' && preg_match('#^/api/restaurant/menu/manage/([0-9]+)$#', $path, $mm)) {
-    $requireRestaurantStaff(true);
-    Db::pdo()->prepare("DELETE FROM restaurant_menu_items WHERE id=?")->execute([(int)$mm[1]]);
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
+    Db::pdo()->prepare(
+        'DELETE FROM restaurant_menu_items WHERE id=? AND branch_id=?'
+    )->execute([(int)$mm[1], $branchId]);
     json_out(200, ['ok' => true]);
 }
 
@@ -1472,13 +2216,21 @@ $requirePosAdmin = function() use (&$restaurantPosClaims): array {
 };
 
 if ($method === 'GET' && $path === '/api/pos/admin/users') {
-    $requirePosAdmin();
-    $rows = Db::pdo()->query("SELECT id,staff_code,full_name,role,is_active,created_at,updated_at FROM pos_staff ORDER BY role,staff_code")->fetchAll();
+    $claims = $requirePosAdmin();
+    $branchId = (int)$claims['branch_id'];
+    $st = Db::pdo()->prepare(
+        'SELECT id,staff_code,full_name,role,is_active,created_at,updated_at
+           FROM pos_staff WHERE branch_id = ?
+           ORDER BY role,staff_code'
+    );
+    $st->execute([$branchId]);
+    $rows = $st->fetchAll();
     json_out(200, ['users' => $rows]);
 }
 
 if ($method === 'POST' && $path === '/api/pos/admin/users') {
-    $requirePosAdmin();
+    $claims = $requirePosAdmin();
+    $branchId = (int)$claims['branch_id'];
     $b = json_body();
     $code = strtoupper(trim((string)($b['staffCode'] ?? '')));
     $name = trim((string)($b['fullName'] ?? ''));
@@ -1489,8 +2241,11 @@ if ($method === 'POST' && $path === '/api/pos/admin/users') {
     if (!in_array($role, ['cashier','restaurant_staff','manager','admin'], true)) json_out(422, ['error' => 'validation', 'message' => 'Invalid role']);
     if (strlen($password) < 4) json_out(422, ['error' => 'validation', 'message' => 'Password must be at least 4 characters']);
     try {
-        $stmt = Db::pdo()->prepare("INSERT INTO pos_staff (staff_code,full_name,role,password_hash,is_active) VALUES (?,?,?,?,1)");
-        $stmt->execute([$code,$name,$role,password_hash($password,PASSWORD_BCRYPT)]);
+        $stmt = Db::pdo()->prepare(
+            'INSERT INTO pos_staff (branch_id,staff_code,full_name,role,password_hash,is_active)
+             VALUES (?,?,?,?,?,1)'
+        );
+        $stmt->execute([$branchId,$code,$name,$role,password_hash($password,PASSWORD_BCRYPT)]);
         json_out(201, ['id' => (int)Db::pdo()->lastInsertId()]);
     } catch (PDOException $e) {
         json_out(422, ['error' => 'validation', 'message' => 'Staff ID already exists']);
@@ -1498,7 +2253,8 @@ if ($method === 'POST' && $path === '/api/pos/admin/users') {
 }
 
 if ($method === 'PATCH' && preg_match('#^/api/pos/admin/users/([0-9]+)$#', $path, $um)) {
-    $requirePosAdmin();
+    $claims = $requirePosAdmin();
+    $branchId = (int)$claims['branch_id'];
     $b = json_body();
     $allowed = ['cashier','restaurant_staff','manager','admin'];
     $role = trim((string)($b['role'] ?? ''));
@@ -1517,13 +2273,19 @@ if ($method === 'PATCH' && preg_match('#^/api/pos/admin/users/([0-9]+)$#', $path
     if ($password !== '') { $fields[] = 'password_hash=?'; $params[] = password_hash($password,PASSWORD_BCRYPT); }
     if (!$fields) json_out(422, ['error' => 'validation', 'message' => 'Nothing to update']);
     $params[] = (int)$um[1];
-    Db::pdo()->prepare('UPDATE pos_staff SET ' . implode(',', $fields) . ' WHERE id=?')->execute($params);
+    $params[] = $branchId;
+    Db::pdo()->prepare(
+        'UPDATE pos_staff SET ' . implode(',', $fields) . ' WHERE id=? AND branch_id=?'
+    )->execute($params);
     json_out(200, ['ok' => true]);
 }
 
 if ($method === 'DELETE' && preg_match('#^/api/pos/admin/users/([0-9]+)$#', $path, $um)) {
-    $requirePosAdmin();
-    Db::pdo()->prepare("DELETE FROM pos_staff WHERE id=?")->execute([(int)$um[1]]);
+    $claims = $requirePosAdmin();
+    $branchId = (int)$claims['branch_id'];
+    Db::pdo()->prepare(
+        'DELETE FROM pos_staff WHERE id=? AND branch_id=?'
+    )->execute([(int)$um[1], $branchId]);
     json_out(200, ['ok' => true]);
 }
 

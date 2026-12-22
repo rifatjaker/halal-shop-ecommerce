@@ -27,6 +27,7 @@ export default function POSLogin() {
     try { return localStorage.getItem(REMEMBER_KEY) || ''; } catch { return ''; }
   })();
   const [staffId, setStaffId] = useState(remembered);
+  const [branchCode, setBranchCode] = useState('BRANCH-1');
   const [remember, setRemember] = useState(remembered !== '');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState(null);
@@ -41,7 +42,11 @@ export default function POSLogin() {
       const res = await fetch(apiUrl('/api/pos/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ staffId: staffId.trim(), password }),
+        body: JSON.stringify({
+          staffId: staffId.trim(),
+          branchCode: branchCode.trim().toUpperCase(),
+          password,
+        }),
       });
       const data = await res.json();
       if (res.status === 200) {
@@ -55,6 +60,9 @@ export default function POSLogin() {
           token: data.token, // real JWT — verified by /api/pos/auth/me
           name: data.staff.name,
           role: data.staff.role,
+          branchId: data.staff.branchId,
+          branchCode: data.staff.branchCode,
+          branchName: data.staff.branchName,
           exp: Math.floor(Date.now() / 1000) + (data.expiresIn || 43200),
         });
         // Cashiers open the register; manager/admin land on the
@@ -101,6 +109,16 @@ export default function POSLogin() {
               ⚠ {err}
             </div>
           )}
+          <label className="block">
+            <span className="text-[11px] font-bold text-slate-300">Branch code</span>
+            <input
+              value={branchCode}
+              onChange={(e) => setBranchCode(e.target.value.toUpperCase())}
+              autoComplete="organization"
+              placeholder="BRANCH-1"
+              className="mt-1 w-full rounded-lg bg-white/10 px-3 py-2.5 font-mono-jp tracking-widest text-white outline-none ring-1 ring-white/10 focus:ring-2 focus:ring-brand"
+            />
+          </label>
           <label className="block">
             <span className="text-[11px] font-bold text-slate-300">Staff ID</span>
             <input

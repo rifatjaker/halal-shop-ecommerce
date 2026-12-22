@@ -6,6 +6,7 @@ import { img } from '../data/mockData'; // logo path → deploy base
 import StockReportModal from './StockReport';
 // POS staff session — separate JWT login, NOT the ecommerce admin auth
 import { getPosAuth, clearPosAuth, posFetch } from '../posAuth';
+import BranchBadge from '../components/BranchBadge';
 import '../pos.css'; // receipt modal animations + print rules
 
 /* ================================================================
@@ -254,7 +255,9 @@ export default function POS() {
     setScanCode('');
     if (!code) return;
     const hit =
-      products.find((p) => p.barcode === code) || products.find((p) => String(p.id) === code);
+      products.find((p) =>
+        p.barcode === code || (p.manufacturer_barcodes || []).includes(code)
+      ) || products.find((p) => String(p.id) === code);
     if (!hit) return spinToast(`Scan failed: no match for ${code}`);
     if (hit.stock <= 0) return spinToast(`Sold out: ${hit.name}`);
     addToCart(hit, false);
@@ -348,6 +351,7 @@ export default function POS() {
           p.name.toLowerCase().includes(q) ||
           (p.name_jp || '').toLowerCase().includes(q) ||
           (p.barcode || '').includes(q) ||
+          (p.manufacturer_barcodes || []).some((code) => code.includes(q)) ||
           String(p.id) === q)
     );
   }, [products, query, activeCat]);
@@ -416,7 +420,10 @@ export default function POS() {
           className="h-10 w-10 shrink-0 rounded-full ring-1 ring-white/10" />
         <div className="leading-tight">
           <div className="text-sm font-bold tracking-wide">NAGOYA CRAVINGS POS</div>
-          <div className="text-[10px] text-slate-400">In-store Register</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="text-[10px] text-slate-400">In-store Register</span>
+            <BranchBadge branchName={staff?.branchName} />
+          </div>
         </div>
         <div className="ml-auto flex items-center gap-4 text-sm">
           <span className="rounded-md bg-white/10 px-3 py-1">
