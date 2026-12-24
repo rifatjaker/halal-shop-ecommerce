@@ -7,6 +7,8 @@ import JsBarcode from 'jsbarcode'; // barcode label printing
 import StockReportModal from './StockReport';
 import UserManagement from '../components/UserManagement';
 import BranchManagement from '../components/BranchManagement';
+import HRManagement from '../components/HRManagement';
+import HRAttendance from '../components/HRAttendance';
 import BranchBadge from '../components/BranchBadge';
 // Manager session = POS staff JWT (role manager/admin) — same login
 // system as the register, but the landing page is this dashboard.
@@ -748,6 +750,8 @@ function DashboardInner() {
   const [stockReport, setStockReport] = useState(false); // stock report overlay
   const [userManagement, setUserManagement] = useState(false);
   const [branchManagement, setBranchManagement] = useState(false);
+  const [hrManagement, setHRManagement] = useState(false);
+  const [hrAttendance, setHRAttendance] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -1116,6 +1120,16 @@ function DashboardInner() {
                   <button onClick={() => nav('/pos/returns')} className="rounded-xl bg-amber-500 px-3 py-2.5 text-xs font-black text-white shadow-sm">↩️ Returns</button>
                   <button onClick={() => nav('/pos/memos')} className="rounded-xl bg-sky-700 px-3 py-2.5 text-xs font-black text-white shadow-sm">🧾 Memos</button>
                   <button onClick={() => setStockReport(true)} className="rounded-xl bg-slate-800 px-3 py-2.5 text-xs font-black text-white shadow-sm">📦 Stock report</button>
+                  {(staff?.role === 'manager' || staff?.role === 'admin') && (
+                    <>
+                      <button onClick={() => setHRManagement(true)} className="flex items-center gap-2 rounded-xl border border-cyan-300 bg-cyan-50 px-3 py-2.5 text-xs font-black text-cyan-800 shadow-sm">
+                        <span aria-hidden>👨‍💼</span> HR management
+                      </button>
+                      <button onClick={() => setHRAttendance(true)} className="flex items-center gap-2 rounded-xl border border-cyan-300 bg-cyan-50 px-3 py-2.5 text-xs font-black text-cyan-800 shadow-sm">
+                        <span aria-hidden>🕒</span> HR attendance
+                      </button>
+                    </>
+                  )}
                   <button onClick={() => nav('/pos')} className="flex items-center gap-2 rounded-xl border border-emerald-300 bg-white px-3 py-2.5 text-xs font-black text-emerald-800 shadow-sm">
                     <span aria-hidden>🧾</span> Open register
                   </button>
@@ -1127,6 +1141,12 @@ function DashboardInner() {
                       <button onClick={() => setUserManagement(true)} className="flex items-center gap-2 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2.5 text-xs font-black text-violet-800 shadow-sm">
                         <span aria-hidden>👥</span> User management
                       </button>
+                    </>
+                  )}
+                  {(staff?.role === 'manager' || staff?.role === 'admin') && (
+                    <>
+                      <HRManagement open={hrManagement} onClose={() => setHRManagement(false)} />
+                      <HRAttendance open={hrAttendance} onClose={() => setHRAttendance(false)} />
                     </>
                   )}
                 </div>

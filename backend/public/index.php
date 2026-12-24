@@ -282,6 +282,8 @@ function require_pos_branch_claims(array $cfg): array
 {
     $token = bearer_token();
     if (!$token) json_out(401, ['error' => 'auth', 'message' => 'Missing bearer token']);
+    $insertId = null;
+    $duplicate = false;
     try {
         $claims = Jwt::verify($token, $cfg['audiences']['pos']);
     } catch (RuntimeException $e) {
@@ -2206,6 +2208,305 @@ if ($method === 'DELETE' && preg_match('#^/api/restaurant/menu/manage/([0-9]+)$#
     json_out(200, ['ok' => true]);
 }
 
+/* ========================= POS HR management ========================= */
+if ($method === 'POST' && $path === '/api/pos/admin/hr-documents/upload') {
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
+    if (empty($_FILES['file'])) json_out(422, ['error' => 'validation', 'message' => 'No document uploaded']);
+    $up = $_FILES['file'];
+    if (($up['error'] ?? 1) !== UPLOAD_ERR_OK) json_out(422, ['error' => 'validation', 'message' => 'Document upload error']);
+    if (($up['size'] ?? 0) > 5 * 1024 * 1024) json_out(422, ['error' => 'validation', 'message' => 'Maximum document size is 5 MB']);
+
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($up['tmp_name']) ?: '';
+    $extMap = [
+        'application/pdf' => 'pdf',
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+    ];
+    $ext = $extMap[$mime] ?? null;
+    if ($ext === null) json_out(422, ['error' => 'validation', 'message' => 'Only PDF, JPEG, PNG or WebP documents are allowed']);
+    if (str_starts_with($mime, 'image/') && @getimagesize($up['tmp_name']) === false) {
+        json_out(422, ['error' => 'validation', 'message' => 'Invalid image document']);
+    }
+
+    $dir = Env::path('uploads/hr_documents');
+    if (!is_dir($dir)) @mkdir($dir, 0755, true);
+    $name = 'hr-' . $branchId . '-' . date('Ymd') . '-' . bin2hex(random_bytes(8)) . '.' . $ext;
+    if (!move_uploaded_file($up['tmp_name'], $dir . '/' . $name)) {
+        json_out(500, ['error' => 'server', 'message' => 'Could not save document']);
+    }
+    json_out(201, ['file' => $name, 'url' => '/api/pos/admin/hr-documents/' . $name]);
+}
+
+if ($method === 'GET' && preg_match('#^/api/pos/admin/hr-documents/([a-zA-Z0-9._-]{1,120})$#', $path, $hm)) {
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
+    $name = $hm[1];
+    if (!str_starts_with($name, 'hr-' . $branchId . '-')) json_out(404, ['error' => 'not_found']);
+    $file = Env::path('uploads/hr_documents') . '/' . $name;
+    if (!is_file($file)) json_out(404, ['error' => 'not_found']);
+    header('Content-Type: ' . ((new finfo(FILEINFO_MIME_TYPE))->file($file) ?: 'application/octet-stream'));
+    header('Content-Length: ' . (string)filesize($file));
+    header('Cache-Control: private, max-age=0');
+    readfile($file);
+    exit;
+}
+
+if ($method === 'GET' && $path === '/api/pos/admin/hr-profiles') {
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
+    $st = Db::pdo()->prepare(
+        'SELECT id,employee_code,full_name,japanese_name,nationality,phone,address,
+                residence_status,residence_card_expiry,passport_number,passport_expiry,
+                employment_type,monthly_salary,pay_day,jaru_card_url,residence_card_url,
+                passport_copy_url,created_at,updated_at
+           FROM hr_profiles WHERE branch_id=? ORDER BY full_name,employee_code'
+    );
+    $st->execute([$branchId]);
+    json_out(200, ['profiles' => $st->fetchAll()]);
+}
+
+if ($method === 'POST' && $path === '/api/pos/admin/hr-profiles') {
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
+    $b = json_body();
+    $name = trim((string)($b['fullName'] ?? ''));
+    $japaneseName = trim((string)($b['japaneseName'] ?? ''));
+    $nationality = trim((string)($b['nationality'] ?? ''));
+    $phone = trim((string)($b['phone'] ?? ''));
+    $address = trim((string)($b['address'] ?? ''));
+    $residenceStatus = trim((string)($b['residenceStatus'] ?? ''));
+    $residenceCardExpiry = trim((string)($b['residenceCardExpiry'] ?? ''));
+    $passportNumber = trim((string)($b['passportNumber'] ?? ''));
+    $passportExpiry = trim((string)($b['passportExpiry'] ?? ''));
+    $employmentType = trim((string)($b['employmentType'] ?? 'full_time'));
+    $monthlySalary = trim((string)($b['monthlySalary'] ?? ''));
+    $payDay = trim((string)($b['payDay'] ?? ''));
+    $allowedResidenceStatuses = [
+        'Engineer / Specialist in Humanities / International Services',
+        'Highly Skilled Professional',
+        'Technical Intern Training',
+        'Specified Skilled Worker',
+        'Student',
+        'Dependent',
+        'Permanent Resident',
+        'Long-Term Resident',
+        'Spouse or Child of Japanese National',
+        'Spouse or Child of Permanent Resident',
+        'Business Manager',
+        'Other',
+    ];
+    $docUrl = function($value): ?string {
+        $url = trim((string)$value);
+        if ($url === '') return null;
+        if (!preg_match('#^/api/pos/admin/hr-documents/[a-zA-Z0-9._-]{1,120}$#', $url)) {
+            json_out(422, ['error' => 'validation', 'message' => 'Invalid document URL']);
+        }
+        return $url;
+    };
+    $validDate = function($value, $label): ?string {
+        $date = trim((string)$value);
+        if ($date === '') return null;
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            json_out(422, ['error' => 'validation', 'message' => $label . ' is invalid']);
+        }
+        [$year,$month,$day] = array_map('intval', explode('-', $date));
+        if (!checkdate($month, $day, $year)) {
+            json_out(422, ['error' => 'validation', 'message' => $label . ' is invalid']);
+        }
+        return $date;
+    };
+
+    if ($name === '' || strlen($name) > 120) json_out(422, ['error' => 'validation', 'message' => 'Full name is required (max 120 characters)']);
+    if ($residenceStatus !== '' && !in_array($residenceStatus, $allowedResidenceStatuses, true)) json_out(422, ['error' => 'validation', 'message' => 'Invalid residence status']);
+    if (!in_array($employmentType, ['full_time','part_time','contract'], true)) json_out(422, ['error' => 'validation', 'message' => 'Invalid employment type']);
+    if ($monthlySalary !== '' && (!is_numeric($monthlySalary) || (float)$monthlySalary < 0)) json_out(422, ['error' => 'validation', 'message' => 'Monthly salary is invalid']);
+    if ($payDay !== '' && (!ctype_digit($payDay) || (int)$payDay < 1 || (int)$payDay > 31)) json_out(422, ['error' => 'validation', 'message' => 'Pay day must be 1-31']);
+    $residenceCardExpiry = $validDate($residenceCardExpiry, 'Residence card expiry');
+    $passportExpiry = $validDate($passportExpiry, 'Passport expiry');
+
+    $branchName = trim((string)($claims['branch_name'] ?? ''));
+    $words = preg_split('/[\s_-]+/', $branchName, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+    $prefix = strtoupper(implode('', array_map(fn($word) => substr($word, 0, 1), $words)));
+    $prefix = preg_replace('/[^A-Z0-9]/', '', $prefix) ?: 'EMP';
+    $prefix = substr($prefix, 0, 8);
+    $lockName = 'hr-profile-' . $branchId;
+    $pdo = Db::pdo();
+    $lock = $pdo->prepare('SELECT GET_LOCK(?, 5)');
+    $lock->execute([$lockName]);
+    if ((int)$lock->fetchColumn() !== 1) json_out(409, ['error' => 'conflict', 'message' => 'Could not generate Employee ID']);
+
+    $insertId = null;
+    $duplicate = false;
+    try {
+        $max = $pdo->prepare(
+            "SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(employee_code, '-', -1) AS UNSIGNED)), 0)
+               FROM hr_profiles WHERE branch_id=? AND employee_code LIKE ?"
+        );
+        $max->execute([$branchId, $prefix . '-%']);
+        $code = $prefix . '-' . str_pad((string)((int)$max->fetchColumn() + 1), 3, '0', STR_PAD_LEFT);
+        $stmt = Db::pdo()->prepare(
+            'INSERT INTO hr_profiles
+             (branch_id,employee_code,full_name,japanese_name,nationality,phone,address,
+              residence_status,residence_card_expiry,passport_number,passport_expiry,
+              employment_type,monthly_salary,pay_day,jaru_card_url,residence_card_url,passport_copy_url)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+        );
+        $stmt->execute([
+            $branchId,$code,$name,$japaneseName ?: null,$nationality ?: null,$phone ?: null,$address ?: null,
+            $residenceStatus ?: null,$residenceCardExpiry,$passportNumber ?: null,$passportExpiry,
+            $employmentType,$monthlySalary !== '' ? $monthlySalary : null,$payDay !== '' ? (int)$payDay : null,
+            $docUrl($b['jaruCardUrl'] ?? ''),$docUrl($b['residenceCardUrl'] ?? ''),$docUrl($b['passportCopyUrl'] ?? ''),
+        ]);
+        $insertId = (int)Db::pdo()->lastInsertId();
+    } catch (PDOException $e) {
+        if ((string)$e->getCode() === '23000') {
+            $duplicate = true;
+        } else {
+            throw $e;
+        }
+    } finally {
+        $release = $pdo->prepare('SELECT RELEASE_LOCK(?)');
+        $release->execute([$lockName]);
+    }
+    if ($duplicate) json_out(422, ['error' => 'validation', 'message' => 'Employee ID already exists']);
+    json_out(201, ['id' => $insertId, 'employeeCode' => $code]);
+}
+
+if ($method === 'DELETE' && preg_match('#^/api/pos/admin/hr-profiles/([0-9]+)$#', $path, $hm)) {
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
+    Db::pdo()->prepare(
+        'DELETE FROM hr_profiles WHERE id=? AND branch_id=?'
+    )->execute([(int)$hm[1], $branchId]);
+    json_out(200, ['ok' => true]);
+}
+
+/* ========================= POS HR attendance ========================= */
+if ($method === 'GET' && $path === '/api/pos/admin/hr-attendance') {
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
+    $date = trim((string)($_GET['date'] ?? ''));
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        json_out(422, ['error' => 'validation', 'message' => 'Attendance date is invalid']);
+    }
+    [$year,$month,$day] = array_map('intval', explode('-', $date));
+    if (!checkdate($month, $day, $year)) {
+        json_out(422, ['error' => 'validation', 'message' => 'Attendance date is invalid']);
+    }
+    $st = Db::pdo()->prepare(
+        'SELECT p.id AS profile_id,p.employee_code,p.full_name,p.monthly_salary,
+                a.status,a.in_time,a.out_time,a.notes
+           FROM hr_profiles p
+           LEFT JOIN hr_attendance a ON a.profile_id=p.id AND a.attendance_date=?
+          WHERE p.branch_id=? ORDER BY p.full_name,p.employee_code'
+    );
+    $st->execute([$date,$branchId]);
+    json_out(200, ['rows' => $st->fetchAll()]);
+}
+
+if ($method === 'POST' && $path === '/api/pos/admin/hr-attendance') {
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
+    $b = json_body();
+    $profileId = (int)($b['profileId'] ?? 0);
+    $date = trim((string)($b['date'] ?? ''));
+    $status = trim((string)($b['status'] ?? ''));
+    $inTime = trim((string)($b['inTime'] ?? ''));
+    $outTime = trim((string)($b['outTime'] ?? ''));
+    $notes = trim((string)($b['notes'] ?? ''));
+
+    if ($profileId <= 0) json_out(422, ['error' => 'validation', 'message' => 'Employee profile is required']);
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) json_out(422, ['error' => 'validation', 'message' => 'Attendance date is invalid']);
+    [$year,$month,$day] = array_map('intval', explode('-', $date));
+    if (!checkdate($month, $day, $year)) json_out(422, ['error' => 'validation', 'message' => 'Attendance date is invalid']);
+    if (!in_array($status, ['present','absent','leave'], true)) json_out(422, ['error' => 'validation', 'message' => 'Invalid attendance status']);
+    if (strlen($notes) > 255) json_out(422, ['error' => 'validation', 'message' => 'Notes are too long']);
+
+    $profile = Db::pdo()->prepare('SELECT id FROM hr_profiles WHERE id=? AND branch_id=?');
+    $profile->execute([$profileId,$branchId]);
+    if (!$profile->fetchColumn()) json_out(404, ['error' => 'not_found', 'message' => 'Employee profile not found']);
+
+    if ($status === 'present') {
+        if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $inTime) || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $outTime)) {
+            json_out(422, ['error' => 'validation', 'message' => 'In time and out time are required']);
+        }
+        if (strtotime('1970-01-01 ' . $outTime) <= strtotime('1970-01-01 ' . $inTime)) {
+            json_out(422, ['error' => 'validation', 'message' => 'Out time must be after in time']);
+        }
+    } else {
+        $inTime = '';
+        $outTime = '';
+    }
+
+    $stmt = Db::pdo()->prepare(
+        'INSERT INTO hr_attendance
+         (branch_id,profile_id,attendance_date,status,in_time,out_time,notes)
+         VALUES (?,?,?,?,?,?,?)
+         ON DUPLICATE KEY UPDATE status=VALUES(status),in_time=VALUES(in_time),
+         out_time=VALUES(out_time),notes=VALUES(notes)'
+    );
+    $stmt->execute([
+        $branchId,$profileId,$date,$status,
+        $status === 'present' ? $inTime : null,
+        $status === 'present' ? $outTime : null,
+        $notes ?: null,
+    ]);
+    json_out(200, ['ok' => true]);
+}
+
+if ($method === 'GET' && $path === '/api/pos/admin/hr-attendance/report') {
+    $claims = $requireRestaurantStaff(true);
+    $branchId = (int)$claims['branch_id'];
+    $month = trim((string)($_GET['month'] ?? ''));
+    if (!preg_match('/^\d{4}-\d{2}$/', $month)) {
+        json_out(422, ['error' => 'validation', 'message' => 'Report month is invalid']);
+    }
+    [$year,$monthNumber] = array_map('intval', explode('-', $month));
+    if ($year < 2000 || $monthNumber < 1 || $monthNumber > 12) {
+        json_out(422, ['error' => 'validation', 'message' => 'Report month is invalid']);
+    }
+    $start = sprintf('%04d-%02d-01', $year, $monthNumber);
+    $end = date('Y-m-t', strtotime($start));
+    $st = Db::pdo()->prepare(
+        'SELECT p.id AS profile_id,p.employee_code,p.full_name,p.monthly_salary,
+                COALESCE(SUM(CASE WHEN a.status="present" THEN 1 ELSE 0 END),0) AS present_days,
+                COALESCE(SUM(CASE WHEN a.status="absent" THEN 1 ELSE 0 END),0) AS absent_days,
+                COALESCE(SUM(CASE WHEN a.status="leave" THEN 1 ELSE 0 END),0) AS leave_days,
+                COALESCE(SUM(CASE
+                    WHEN a.in_time IS NOT NULL AND a.out_time IS NOT NULL THEN
+                        TIMESTAMPDIFF(MINUTE,
+                            CONCAT(a.attendance_date," ",a.in_time),
+                            CONCAT(a.attendance_date," ",a.out_time))
+                    ELSE 0
+                END),0) AS total_minutes
+           FROM hr_profiles p
+           LEFT JOIN hr_attendance a ON a.profile_id=p.id
+                AND a.attendance_date BETWEEN ? AND ?
+          WHERE p.branch_id=? GROUP BY p.id,p.employee_code,p.full_name,p.monthly_salary
+          ORDER BY p.full_name,p.employee_code'
+    );
+    $st->execute([$start,$end,$branchId]);
+    $rows = $st->fetchAll();
+    foreach ($rows as &$row) {
+        $present = (int)$row['present_days'];
+        $absent = (int)$row['absent_days'];
+        $leave = (int)$row['leave_days'];
+        $recorded = $present + $absent + $leave;
+        $monthlySalary = (float)$row['monthly_salary'];
+        $row['present_days'] = $present;
+        $row['absent_days'] = $absent;
+        $row['leave_days'] = $leave;
+        $row['total_hours'] = round((int)$row['total_minutes'] / 60, 2);
+        $row['monthly_salary'] = $monthlySalary;
+        $row['payable_salary'] = $recorded > 0 ? round($monthlySalary * ($present + $leave) / $recorded, 2) : 0;
+        unset($row['total_minutes']);
+    }
+    unset($row);
+    json_out(200, ['rows' => $rows]);
+}
+
 /* ========================= POS staff user management ========================= */
 $requirePosAdmin = function() use (&$restaurantPosClaims): array {
     if (!$restaurantPosClaims) json_out(401, ['error' => 'auth', 'message' => 'POS admin login required']);
@@ -2257,16 +2558,19 @@ if ($method === 'PATCH' && preg_match('#^/api/pos/admin/users/([0-9]+)$#', $path
     $branchId = (int)$claims['branch_id'];
     $b = json_body();
     $allowed = ['cashier','restaurant_staff','manager','admin'];
+    $code = strtoupper(trim((string)($b['staffCode'] ?? '')));
     $role = trim((string)($b['role'] ?? ''));
     $name = trim((string)($b['fullName'] ?? ''));
     $password = (string)($b['password'] ?? '');
     $isActive = array_key_exists('isActive', $b) ? (int)(bool)$b['isActive'] : null;
+    if ($code !== '' && !preg_match('/^[A-Z0-9_-]{2,32}$/', $code)) json_out(422, ['error' => 'validation', 'message' => 'Staff ID must be 2-32 letters/numbers']);
     if ($role !== '' && !in_array($role, $allowed, true)) json_out(422, ['error' => 'validation', 'message' => 'Invalid role']);
     if ($name !== '' && strlen($name) > 80) json_out(422, ['error' => 'validation', 'message' => 'Name is too long']);
     if ($password !== '' && strlen($password) < 4) json_out(422, ['error' => 'validation', 'message' => 'Password must be at least 4 characters']);
 
     $fields = [];
     $params = [];
+    if ($code !== '') { $fields[] = 'staff_code=?'; $params[] = $code; }
     if ($name !== '') { $fields[] = 'full_name=?'; $params[] = $name; }
     if ($role !== '') { $fields[] = 'role=?'; $params[] = $role; }
     if ($isActive !== null) { $fields[] = 'is_active=?'; $params[] = $isActive; }
@@ -2274,9 +2578,16 @@ if ($method === 'PATCH' && preg_match('#^/api/pos/admin/users/([0-9]+)$#', $path
     if (!$fields) json_out(422, ['error' => 'validation', 'message' => 'Nothing to update']);
     $params[] = (int)$um[1];
     $params[] = $branchId;
-    Db::pdo()->prepare(
-        'UPDATE pos_staff SET ' . implode(',', $fields) . ' WHERE id=? AND branch_id=?'
-    )->execute($params);
+    try {
+        Db::pdo()->prepare(
+            'UPDATE pos_staff SET ' . implode(',', $fields) . ' WHERE id=? AND branch_id=?'
+        )->execute($params);
+    } catch (PDOException $e) {
+        if ((string)$e->getCode() === '23000') {
+            json_out(422, ['error' => 'validation', 'message' => 'Staff ID already exists']);
+        }
+        throw $e;
+    }
     json_out(200, ['ok' => true]);
 }
 

@@ -50,6 +50,50 @@ CREATE TABLE IF NOT EXISTS pos_staff (
   CONSTRAINT fk_pos_staff_branch FOREIGN KEY (branch_id) REFERENCES branches(id)
 ) ENGINE=InnoDB;
 
+-- Japan-based HR profiles and basic salary information
+CREATE TABLE IF NOT EXISTS hr_profiles (
+  id                   INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  branch_id            INT UNSIGNED NOT NULL,
+  employee_code        VARCHAR(32) NOT NULL,
+  full_name            VARCHAR(120) NOT NULL,
+  japanese_name        VARCHAR(120) NULL,
+  nationality          VARCHAR(80) NULL,
+  phone                VARCHAR(30) NULL,
+  address              VARCHAR(255) NULL,
+  residence_status     VARCHAR(120) NULL,
+  residence_card_expiry DATE NULL,
+  passport_number      VARCHAR(80) NULL,
+  passport_expiry      DATE NULL,
+  employment_type      ENUM('full_time','part_time','contract') NOT NULL DEFAULT 'full_time',
+  monthly_salary       DECIMAL(10,2) NULL,
+  pay_day              TINYINT UNSIGNED NULL,
+  jaru_card_url        VARCHAR(255) NULL,
+  residence_card_url   VARCHAR(255) NULL,
+  passport_copy_url    VARCHAR(255) NULL,
+  created_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_hr_profiles_branch_code (branch_id, employee_code),
+  CONSTRAINT fk_hr_profiles_branch FOREIGN KEY (branch_id) REFERENCES branches(id)
+) ENGINE=InnoDB;
+
+-- Daily HR attendance (one record per employee per date)
+CREATE TABLE IF NOT EXISTS hr_attendance (
+  id              BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  branch_id       INT UNSIGNED NOT NULL,
+  profile_id      INT UNSIGNED NOT NULL,
+  attendance_date DATE NOT NULL,
+  status          ENUM('present','absent','leave') NOT NULL,
+  in_time         TIME NULL,
+  out_time        TIME NULL,
+  notes           VARCHAR(255) NULL,
+  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_hr_attendance_profile_date (profile_id, attendance_date),
+  KEY idx_hr_attendance_branch_date (branch_id, attendance_date),
+  CONSTRAINT fk_hr_attendance_branch FOREIGN KEY (branch_id) REFERENCES branches(id),
+  CONSTRAINT fk_hr_attendance_profile FOREIGN KEY (profile_id) REFERENCES hr_profiles(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- Login audit (every successful POS login is recorded)
 CREATE TABLE IF NOT EXISTS pos_login_audit (
   id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

@@ -13,6 +13,8 @@ export default function UserManagement({ open, onClose }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ staffCode: '', fullName: '', role: 'cashier', password: '' });
+  const [editingUser, setEditingUser] = useState(null);
+  const [editForm, setEditForm] = useState({ staffCode: '', fullName: '', role: 'cashier', isActive: true });
 
   const load = async () => {
     setError('');
@@ -57,6 +59,26 @@ export default function UserManagement({ open, onClose }) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
   });
+
+  const openEdit = (user) => {
+    setError('');
+    setEditingUser(user);
+    setEditForm({
+      staffCode: user.staff_code,
+      fullName: user.full_name,
+      role: user.role,
+      isActive: !!user.is_active,
+    });
+  };
+
+  const saveUserDetails = async () => {
+    if (!editForm.staffCode.trim() || !editForm.fullName.trim()) {
+      setError('Staff ID and full name are required');
+      return;
+    }
+    const ok = await updateUser(editingUser, editForm);
+    if (ok) setEditingUser(null);
+  };
 
   const resetPassword = (user) => {
     const password = window.prompt(`New password for ${user.full_name}`);
@@ -141,6 +163,7 @@ export default function UserManagement({ open, onClose }) {
                       </td>
                       <td className="px-3 py-3">
                         <div className="flex justify-end gap-2">
+                          <button onClick={() => openEdit(user)} disabled={busy} className="rounded-lg bg-sky-100 px-2.5 py-1.5 text-[10px] font-black text-sky-700 disabled:opacity-50">Edit</button>
                           <button onClick={() => resetPassword(user)} className="rounded-lg bg-amber-100 px-2.5 py-1.5 text-[10px] font-black text-amber-700">🔑 Password</button>
                           <button onClick={() => deleteUser(user)} className="rounded-lg bg-red-100 px-2.5 py-1.5 text-[10px] font-black text-red-700">Delete</button>
                         </div>
@@ -153,6 +176,50 @@ export default function UserManagement({ open, onClose }) {
           </section>
         </div>
       </div>
+
+      {editingUser && (
+        <div className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/60 p-4" onMouseDown={(e) => e.target === e.currentTarget && setEditingUser(null)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between">
+              <div>
+                <div className="text-lg font-black text-slate-900">Edit user details</div>
+                <div className="text-xs text-slate-500">Update staff login and account information</div>
+              </div>
+              <button onClick={() => setEditingUser(null)} className="rounded-lg px-2 py-1 text-xl text-slate-400 hover:bg-slate-100">×</button>
+            </div>
+
+            {error && <div className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700">{error}</div>}
+            <div className="mt-4 space-y-3">
+              <label className="block text-[11px] font-black text-slate-600">
+                Staff ID
+                <input type="text" value={editForm.staffCode} onChange={(e) => setEditForm({ ...editForm, staffCode: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-sky-500" />
+              </label>
+              <label className="block text-[11px] font-black text-slate-600">
+                Full name
+                <input type="text" value={editForm.fullName} onChange={(e) => setEditForm({ ...editForm, fullName: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-sky-500" />
+              </label>
+              <label className="block text-[11px] font-black text-slate-600">
+                Role
+                <select value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm">
+                  {roles.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-xs font-black text-slate-700">
+                <input type="checkbox" checked={editForm.isActive} onChange={(e) => setEditForm({ ...editForm, isActive: e.target.checked })} />
+                Active account
+              </label>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2">
+              <button onClick={() => setEditingUser(null)} disabled={busy} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-black text-slate-600">Cancel</button>
+              <button onClick={saveUserDetails} disabled={busy} className="rounded-xl bg-sky-600 px-4 py-2.5 text-sm font-black text-white hover:bg-sky-700 disabled:opacity-50">Save changes</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
