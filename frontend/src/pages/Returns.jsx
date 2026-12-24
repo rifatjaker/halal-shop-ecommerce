@@ -6,6 +6,7 @@ import { img } from '../data/mockData'; // logo path → deploy base
 // session the register and the manager dashboard use.
 import { getPosAuth, clearPosAuth, posFetch } from '../posAuth';
 import BranchBadge from '../components/BranchBadge';
+import usePosDocumentTitle from '../usePosDocumentTitle';
 
 /* ================================================================
  * PRODUCT RETURNS — customer brings goods back, manager refunds.
@@ -57,6 +58,7 @@ function useToast() {
 
 /* route guard — manager/admin only; cashiers go back to the register */
 export default function Returns() {
+  usePosDocumentTitle();
   const staff = getPosAuth();
   if (!staff?.token) return <Navigate to="/pos/login" replace />;
   if (staff.role && staff.role !== 'manager' && staff.role !== 'admin') {
@@ -245,16 +247,18 @@ function ReturnsInner() {
   }, [done]);
 
   return (
-    <div className="min-h-screen bg-slate-100 font-jp text-slate-800">
+    <div className="flex min-h-screen flex-col bg-slate-100 font-jp text-slate-800">
       {/* ===== top bar ===== */}
       <header className="flex flex-wrap items-center gap-3 bg-slate-900 px-4 py-3 text-white">
         <img src={img('logo.png')} alt="Nagoya Cravings" title="Nagoya Cravings"
           className="h-10 w-10 shrink-0 rounded-full ring-1 ring-white/10" />
         <div className="leading-tight">
-          <div className="text-sm font-bold tracking-wide">NAGOYA CRAVINGS</div>
+          <div className="text-sm font-bold tracking-wide">{staff?.branchName || 'YUME GLOBAL LLC'}</div>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="text-[10px] text-slate-400">Product returns</span>
-            <BranchBadge branchName={staff?.branchName} />
+            <span className="rounded-md border border-sky-400/40 bg-sky-400/15 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-sky-300 shadow-sm">
+              Product returns
+            </span>
+            <BranchBadge branchName={staff?.branchCode} />
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
@@ -267,12 +271,12 @@ function ReturnsInner() {
           </button>
           <button onClick={logout}
             className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 transition hover:border-red-400/50 hover:bg-slate-700 hover:text-red-300">
-            Logout
+            ⏻ <span className="ml-1">Logout</span>
           </button>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-5xl p-4">
+      <main className="mx-auto w-full max-w-5xl flex-1 p-4">
         {/* ===== step 1: find the sale ===== */}
         <section className="rounded-2xl bg-white p-4 shadow-sm">
           <h2 className="text-sm font-black text-slate-800">1️⃣ Find the original sale</h2>
@@ -294,7 +298,7 @@ function ReturnsInner() {
               {searching ? 'Searching…' : '🔍 Find sale'}
             </button>
             <button onClick={() => { setShowRecent((v) => !v); loadRecent(); }}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 transition hover:border-brand hover:text-brand">
+              className="rounded-lg border border-sky-600 bg-gradient-to-r from-sky-600 to-indigo-600 px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:from-sky-700 hover:to-indigo-700 hover:shadow-md">
               🕒 Recent sales
             </button>
             {sale && (
@@ -515,6 +519,30 @@ function ReturnsInner() {
         {/* ===== recent returns (audit) ===== */}
         <RecentReturns />
       </main>
+
+      <footer className="mt-auto border-t border-slate-800 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 px-5 py-4 text-slate-300">
+        <div className="flex flex-col items-center justify-between gap-3 text-center sm:flex-row sm:text-left">
+          <div className="flex items-center gap-3">
+            <img src={img('logo.png')} alt="Nagoya Cravings" className="h-9 w-9 rounded-full ring-2 ring-emerald-400/30" />
+            <div>
+              <div className="text-sm font-black text-white">Yume Global LLC POS</div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Product Returns</div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] sm:justify-end">
+            <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 font-bold text-emerald-300">● System online</span>
+            <span className="text-slate-400">© {new Date().getFullYear()} Yume Global LLC</span>
+            <span className="text-slate-600">•</span>
+            <span>
+              Developed by{' '}
+              <a href="https://a2technologiesbd.com" target="_blank" rel="noopener noreferrer"
+                className="font-black text-sky-300 underline decoration-sky-400/40 underline-offset-2 hover:text-sky-200">
+                A2 Technologies
+              </a>
+            </span>
+          </div>
+        </div>
+      </footer>
 
       {/* ===== success receipt ===== */}
       {done && (

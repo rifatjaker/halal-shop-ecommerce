@@ -136,7 +136,7 @@ if ($method === 'POST' && $path === '/api/pos/auth/login') {
 
     $stmt = Db::pdo()->prepare(
         'SELECT s.id, s.branch_id, s.staff_code, s.full_name, s.role, s.password_hash, s.is_active,
-                b.branch_code, b.name AS branch_name
+                b.branch_code, b.name AS branch_name, b.address AS branch_address, b.phone AS branch_phone
            FROM pos_staff s
            JOIN branches b ON b.id = s.branch_id
           WHERE s.staff_code = ? AND b.branch_code = ? AND b.is_active = 1
@@ -160,6 +160,8 @@ if ($method === 'POST' && $path === '/api/pos/auth/login') {
         'branch_id' => (int)$staff['branch_id'],
         'branch_code' => $staff['branch_code'],
         'branch_name' => $staff['branch_name'],
+        'branch_address' => $staff['branch_address'],
+        'branch_phone' => $staff['branch_phone'],
     ], $cfg['audiences']['pos']);
 
     // audit log (jti enables revocation checks later)
@@ -181,6 +183,8 @@ if ($method === 'POST' && $path === '/api/pos/auth/login') {
             'branchId' => (int)$staff['branch_id'],
             'branchCode' => $staff['branch_code'],
             'branchName' => $staff['branch_name'],
+            'branchAddress' => $staff['branch_address'] ?? '',
+            'branchPhone' => $staff['branch_phone'] ?? '',
         ],
         'expiresIn' => $cfg['jwt']['ttl'],
     ]);
@@ -197,6 +201,8 @@ if ($method === 'GET' && $path === '/api/pos/auth/me') {
         'branchId' => (int)($claims['branch_id'] ?? 0),
         'branchCode' => $claims['branch_code'] ?? '',
         'branchName' => $claims['branch_name'] ?? '',
+        'branchAddress' => $claims['branch_address'] ?? '',
+        'branchPhone' => $claims['branch_phone'] ?? '',
         'exp'   => $claims['exp'],
     ]]);
 }

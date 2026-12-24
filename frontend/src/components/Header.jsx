@@ -45,7 +45,7 @@ export default function Header() {
           {user ? (
             <button className="icon-btn" title="Logout" onClick={logout}>
               <span className="ic avatar-mini">{user.name.charAt(0).toUpperCase()}</span>
-              <span className="label">{user.name.split(' ')[0]} · Logout</span>
+              <span className="label">{user.name.split(' ')[0]} · ⏻ Logout</span>
             </button>
           ) : (
             <Link to="/login" className="icon-btn" title="Login">

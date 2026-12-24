@@ -7,6 +7,7 @@ import StockReportModal from './StockReport';
 // POS staff session — separate JWT login, NOT the ecommerce admin auth
 import { getPosAuth, clearPosAuth, posFetch } from '../posAuth';
 import BranchBadge from '../components/BranchBadge';
+import usePosDocumentTitle from '../usePosDocumentTitle';
 import '../pos.css'; // receipt modal animations + print rules
 
 /* ================================================================
@@ -128,6 +129,7 @@ function useFlash(initial = false) {
 /* ---------------- main page ---------------- */
 
 export default function POS() {
+  usePosDocumentTitle();
   const now = useClock();
   const nav = useNavigate();
   const scanRef = useRef(null);
@@ -419,10 +421,12 @@ export default function POS() {
         <img src={img('logo.png')} alt="Nagoya Cravings"
           className="h-10 w-10 shrink-0 rounded-full ring-1 ring-white/10" />
         <div className="leading-tight">
-          <div className="text-sm font-bold tracking-wide">NAGOYA CRAVINGS POS</div>
+          <div className="text-sm font-bold tracking-wide">{staff?.branchName || 'YUME GLOBAL LLC POS'}</div>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="text-[10px] text-slate-400">In-store Register</span>
-            <BranchBadge branchName={staff?.branchName} />
+            <span className="rounded-md border border-emerald-400/40 bg-emerald-400/15 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-emerald-300 shadow-sm">
+              In-store Register
+            </span>
+            <BranchBadge branchName={staff?.branchCode} />
           </div>
         </div>
         <div className="ml-auto flex items-center gap-4 text-sm">
@@ -888,7 +892,7 @@ export default function POS() {
                 }}
                 className="flex-1 rounded-lg bg-red-600 py-2.5 text-xs font-bold text-white shadow transition hover:bg-red-500"
               >
-                Log out
+                ⏻ Log out
               </button>
             </div>
           </div>
@@ -921,11 +925,17 @@ export default function POS() {
               className="print-area rcpt-paper px-4 pb-4 pt-5 text-slate-800"
               style={{ fontFamily: 'monospace, serif' }}
             >
-              <div className="text-center text-sm font-bold tracking-widest">RECEIPT</div>
+              <div className="text-center">
+                <img src={img('logo.png')} alt="Nagoya Cravings"
+                  className="mx-auto mb-1 h-12 w-12 rounded-full" />
+              </div>
+              <div className="text-center text-sm font-bold tracking-widest">
+                {staff.branchName || 'Nagoya Cravings'}
+              </div>
               <div className="mt-1 text-center text-[11px] text-slate-500">
-                Nagoya Cravings Co., Ltd. · Tokyo, Japan
-                <br />
-                TEL 03-XXXX-XXXX · Reg. No. T1234567890123
+                {staff.branchAddress && <><div>{staff.branchAddress}</div></>}
+                {staff.branchPhone && <div>TEL {staff.branchPhone}</div>}
+                <div>RECEIPT</div>
               </div>
               <hr className="my-2 border-dashed border-slate-300" />
               <div className="text-[11px]">

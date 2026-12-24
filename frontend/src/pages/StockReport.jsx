@@ -337,10 +337,11 @@ export default function StockReportModal({ open, onClose }) {
         {/* ================= toolbar (screen only) ================= */}
         <header className="stock-noprint flex flex-wrap items-center gap-2 bg-slate-900 px-4 py-3 text-white">
           <div className="leading-tight">
-            <div className="text-sm font-black tracking-wide">📦 STOCK REPORT</div>
+            <div className="text-sm font-black tracking-wide">{staff?.branchName || 'YUME GLOBAL LLC'}</div>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+              <span className="rounded-md border border-sky-400/40 bg-sky-400/15 px-2 py-1 font-black uppercase tracking-wider text-sky-300">📦 Stock Report</span>
+              <BranchBadge branchName={staff?.branchCode} />
               <span>{data ? `${viewTotals.count} of ${items.length} products · generated ${data.generatedAt}` : 'Loading…'}</span>
-              <BranchBadge branchName={staff?.branchName} />
             </div>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -427,10 +428,8 @@ export default function StockReportModal({ open, onClose }) {
               {/* ---- printed title block ---- */}
               <div className="stock-doc-head mb-4 flex flex-wrap items-end justify-between gap-2 border-b-2 border-slate-800 pb-2">
                 <div>
-                  <div className="stock-brand text-lg font-black text-slate-900">Nagoya Cravings — Stock Report</div>
-                  <div className="text-[11px] font-bold text-slate-500">
-                    Halal Restaurant & Mart · Tokyo, Japan
-                  </div>
+                  <div className="stock-brand text-lg font-black text-slate-900">{staff?.branchName || 'YUME GLOBAL LLC'} — Stock Report</div>
+                  <div className="text-[11px] font-bold text-slate-500">Branch code: {staff?.branchCode || '—'}</div>
                 </div>
                 <div className="text-right text-[11px] font-bold text-slate-500">
                   <div>Generated: {data.generatedAt}</div>

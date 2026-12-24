@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { setPosAuth } from '../posAuth';
 import { apiUrl } from '../base';
@@ -34,6 +34,14 @@ export default function POSLogin() {
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = 'YUME GLOBAL LLC POS';
+    return () => {
+      document.title = previousTitle;
+    };
+  }, []);
+
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
@@ -63,6 +71,8 @@ export default function POSLogin() {
           branchId: data.staff.branchId,
           branchCode: data.staff.branchCode,
           branchName: data.staff.branchName,
+          branchAddress: data.staff.branchAddress,
+          branchPhone: data.staff.branchPhone,
           exp: Math.floor(Date.now() / 1000) + (data.expiresIn || 43200),
         });
         // Cashiers open the register; manager/admin land on the
@@ -93,7 +103,7 @@ export default function POSLogin() {
           <img src={img('logo.png')} alt="Nagoya Cravings"
             className="mx-auto h-16 w-16 rounded-full ring-1 ring-white/10" />
           <h1 className="mt-2 text-lg font-black tracking-widest text-white">
-            NAGOYA CRAVINGS POS
+            YUME GLOBAL LLC POS
           </h1>
           <p className="mt-1 text-[11px] text-slate-400">
             In-store register · staff login
@@ -183,7 +193,7 @@ export default function POSLogin() {
         </form>
 
         <p className="mt-5 text-center text-[11px] text-slate-400">
-          © {new Date().getFullYear()} Nagoya Cravings · Developed by{' '}
+          © {new Date().getFullYear()} Yume Global LLC · Developed by{' '}
           <a
             href="https://a2technologiesbd.com"
             target="_blank"

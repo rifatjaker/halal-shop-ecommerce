@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { clearPosAuth, getPosAuth, posFetch } from '../posAuth';
 import BranchBadge from '../components/BranchBadge';
+import { img } from '../data/mockData';
+import usePosDocumentTitle from '../usePosDocumentTitle';
 import '../pos.css';
 
 const yen = (n) => '¥' + Math.round(Number(n || 0)).toLocaleString('ja-JP');
@@ -11,6 +13,7 @@ function paymentLabel(method) {
 }
 
 export default function MemoHistory() {
+  usePosDocumentTitle();
   const auth = getPosAuth();
   const navigate = useNavigate();
   const [period, setPeriod] = useState('today');
@@ -99,20 +102,41 @@ export default function MemoHistory() {
   if (auth.role === 'restaurant_staff') return <Navigate to="/restaurant/dashboard" replace />;
 
   return (
-    <main className="min-h-screen bg-slate-100 p-4 font-jp text-slate-800">
-      <div className="mx-auto max-w-5xl">
-        <header className="mb-4 flex items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-black">POS Memo History</h1>
+    <main className="flex min-h-screen flex-col bg-slate-100 px-4 pb-4 pt-0 font-jp text-slate-800">
+      <div className="w-full flex-1">
+        <header className="-mx-4 mb-5 flex flex-wrap items-center gap-3 rounded-none bg-slate-900 px-4 py-3 text-white shadow-lg">
+          <img src={img('logo.png')} alt="Nagoya Cravings" className="h-10 w-10 shrink-0 rounded-full ring-1 ring-white/15" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-black tracking-wide">{auth?.branchName || 'YUME GLOBAL LLC'}</div>
             <div className="mt-1 flex flex-wrap items-center gap-2">
-              <p className="text-xs font-bold text-slate-500">Find and reprint previous sales receipts</p>
-              <BranchBadge branchName={auth?.branchName} />
+              <h1 className="rounded-md border border-sky-400/40 bg-sky-400/15 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-sky-300">
+                POS Memo History
+              </h1>
+              <BranchBadge branchName={auth?.branchCode} />
             </div>
           </div>
-          <button onClick={() => navigate('/pos')} className="rounded-lg bg-slate-800 px-4 py-2 text-xs font-bold text-white">Back to POS</button>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <span className="rounded-lg bg-white/10 px-3 py-2 text-xs font-bold text-slate-200">
+              🧑‍💼 {auth?.name} ({auth?.role})
+            </span>
+            <button onClick={() => navigate('/pos/dashboard')}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-black text-white transition hover:bg-emerald-700">
+              📊 Dashboard
+            </button>
+            <button onClick={() => { clearPosAuth(); navigate('/pos/login', { replace: true }); }}
+              className="rounded-lg border border-white/15 bg-slate-800 px-3 py-2 text-xs font-bold text-slate-300 transition hover:border-red-400/50 hover:bg-slate-700 hover:text-red-300">
+              ⏻ <span className="ml-1">Logout</span>
+            </button>
+          </div>
         </header>
 
+        <div className="mx-auto w-full max-w-5xl">
         <section className="rounded-2xl bg-white p-4 shadow-sm">
+          <div className="mb-3">
+            <span className="inline-flex rounded-full border border-sky-200 bg-sky-50 px-3 py-1.5 text-[11px] font-bold text-sky-800">
+              Find and reprint previous sales receipts
+            </span>
+          </div>
           <div className="grid gap-3 md:grid-cols-[160px_1fr_auto]">
             <select value={period} onChange={(e) => setPeriod(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
               <option value="today">Today</option>
@@ -179,14 +203,43 @@ export default function MemoHistory() {
             </div>
           </div>
         )}
+        </div>
       </div>
+
+      <footer className="-mx-4 -mb-4 mt-6 border-t border-slate-800 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 px-5 py-4 text-slate-300">
+        <div className="flex flex-col items-center justify-between gap-3 text-center sm:flex-row sm:text-left">
+          <div className="flex items-center gap-3">
+            <img src={img('logo.png')} alt="Nagoya Cravings" className="h-9 w-9 rounded-full ring-2 ring-emerald-400/30" />
+            <div>
+              <div className="text-sm font-black text-white">Yume Global LLC POS</div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">POS Memo History</div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] sm:justify-end">
+            <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 font-bold text-emerald-300">● System online</span>
+            <span className="text-slate-400">© {new Date().getFullYear()} Yume Global LLC</span>
+            <span className="text-slate-600">•</span>
+            <span>
+              Developed by{' '}
+              <a href="https://a2technologiesbd.com" target="_blank" rel="noopener noreferrer"
+                className="font-black text-sky-300 underline decoration-sky-400/40 underline-offset-2 hover:text-sky-200">
+                A2 Technologies
+              </a>
+            </span>
+          </div>
+        </div>
+      </footer>
 
       {reprint && (
         <div className="print-area rcpt-paper px-4 pb-4 pt-5 text-slate-800" style={{ fontFamily: 'monospace, serif' }}>
-          <div className="text-center text-sm font-bold tracking-widest">RECEIPT</div>
+          <div className="text-center">
+            <img src={img('logo.png')} alt="Nagoya Cravings" className="mx-auto mb-1 h-12 w-12 rounded-full" />
+          </div>
+          <div className="text-center text-sm font-bold tracking-widest">{auth?.branchName || 'Nagoya Cravings'}</div>
           <div className="mt-1 text-center text-[11px] text-slate-500">
-            Nagoya Cravings Co., Ltd. · Tokyo, Japan
-            <br />TEL 03-XXXX-XXXX · Reg. No. T1234567890123
+            {auth?.branchAddress && <div>{auth.branchAddress}</div>}
+            {auth?.branchPhone && <div>TEL {auth.branchPhone}</div>}
+            <div>RECEIPT</div>
           </div>
           <hr className="my-2 border-dashed border-slate-300" />
           <div className="text-[11px]">{new Date(reprint.sale.created_at).toLocaleString('en-GB')} · {reprint.sale.receipt_no}</div>

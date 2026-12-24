@@ -10,6 +10,7 @@ import BranchManagement from '../components/BranchManagement';
 import HRManagement from '../components/HRManagement';
 import HRAttendance from '../components/HRAttendance';
 import BranchBadge from '../components/BranchBadge';
+import usePosDocumentTitle from '../usePosDocumentTitle';
 // Manager session = POS staff JWT (role manager/admin) — same login
 // system as the register, but the landing page is this dashboard.
 import { getPosAuth, clearPosAuth, posFetch } from '../posAuth';
@@ -731,6 +732,7 @@ export default function ManagerDashboard() {
 function DashboardInner() {
   const nav = useNavigate();
   const staff = getPosAuth();
+  usePosDocumentTitle();
   const [toast, showToast] = useToast();
 
   const [stats, setStats] = useState(null);
@@ -1031,7 +1033,7 @@ function DashboardInner() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 font-jp text-slate-800">
+    <div className="flex min-h-screen flex-col bg-slate-100 font-jp text-slate-800">
       {/* ===== top bar ===== */}
       <header className="flex flex-wrap items-center gap-3 bg-slate-900 px-4 py-3 text-white">
         {/* compact round badge logo — rounded-full clips its white corners
@@ -1039,10 +1041,12 @@ function DashboardInner() {
         <img src={img('logo.png')} alt="Nagoya Cravings" title="Nagoya Cravings"
           className="h-10 w-10 shrink-0 rounded-full ring-1 ring-white/10" />
         <div className="leading-tight">
-          <div className="text-sm font-bold tracking-wide">NAGOYA CRAVINGS</div>
+          <div className="text-sm font-bold tracking-wide">{staff?.branchName || 'NAGOYA CRAVINGS'}</div>
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="text-[10px] text-slate-400">Manager Dashboard</span>
-            <BranchBadge branchName={staff?.branchName} />
+            <span className="rounded-md border border-sky-400/40 bg-sky-400/15 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-sky-300 shadow-sm">
+              Manager Dashboard
+            </span>
+            <BranchBadge branchName={staff?.branchCode} />
           </div>
         </div>
         <div className="ml-auto flex items-center gap-2">
@@ -1061,7 +1065,7 @@ function DashboardInner() {
       </header>
 
       {/* fluid container — full width, only padded (no max-w centering) */}
-      <main className="w-full p-4">
+      <main className="w-full flex-1 p-4">
         {/* ===== full-screen states ===== */}
         {loading && (
           <div className="grid place-items-center py-24 text-slate-400">
@@ -1676,18 +1680,18 @@ function DashboardInner() {
       </main>
 
       {/* ===== footer ===== */}
-      <footer className="mt-4 border-t border-slate-200 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 text-slate-300">
-        <div className="mx-auto flex max-w-7xl flex-col items-center gap-3 px-5 py-5 text-center sm:flex-row sm:justify-between sm:text-left">
+      <footer className="mt-auto border-t border-slate-200 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 text-slate-300">
+        <div className="flex w-full flex-col items-center gap-3 px-5 py-5 text-center sm:flex-row sm:justify-between sm:text-left">
           <div className="flex items-center gap-3">
             <img src={img('logo.png')} alt="Nagoya Cravings" className="h-9 w-9 rounded-full ring-2 ring-emerald-400/30" />
             <div>
-              <div className="text-sm font-black text-white">Nagoya Cravings POS</div>
+              <div className="text-sm font-black text-white">Yume Global LLC POS</div>
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Operations Dashboard</div>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] sm:justify-end">
             <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 font-bold text-emerald-300">● System online</span>
-            <span className="text-slate-400">© {new Date().getFullYear()} Nagoya Cravings</span>
+            <span className="text-slate-400">© {new Date().getFullYear()} Yume Global LLC</span>
             <span className="text-slate-600">•</span>
             <span>
               Developed by{' '}
@@ -1753,7 +1757,7 @@ function DashboardInner() {
               </button>
               <button onClick={logout}
                 className="rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-700">
-                Logout
+                ⏻ Logout
               </button>
             </div>
           </div>

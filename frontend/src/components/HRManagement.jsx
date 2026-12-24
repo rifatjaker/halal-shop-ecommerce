@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getPosAuth, posFetch } from '../posAuth';
 
 const emptyForm = {
@@ -46,9 +46,14 @@ export default function HRManagement({ open, onClose }) {
   const [form, setForm] = useState(emptyForm);
   const [fileNames, setFileNames] = useState({ jaruCardUrl: '', residenceCardUrl: '', passportCopyUrl: '' });
   const [error, setError] = useState('');
+  const errorRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState('');
   const nextEmployeeCode = getNextEmployeeCode(staff?.branchName, profiles);
+
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [error]);
 
   const load = async () => {
     setError('');
@@ -158,7 +163,12 @@ export default function HRManagement({ open, onClose }) {
           <aside className="h-fit rounded-2xl border border-cyan-100 bg-white p-4 shadow-sm">
             <div className="font-black text-slate-900">Add HR profile</div>
             <div className="text-[11px] text-slate-500">Basic profile, Japan residence and salary</div>
-            {error && <div className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700">{error}</div>}
+            {error && (
+              <div ref={errorRef} role="alert" aria-live="assertive"
+                className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                {error}
+              </div>
+            )}
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <label className="block text-[11px] font-black text-slate-600 sm:col-span-2">

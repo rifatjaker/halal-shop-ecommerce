@@ -5,11 +5,13 @@ import { apiUrl, BASENAME } from '../base';
 import { clearPosAuth, getPosAuth, posFetch } from '../posAuth';
 import BranchBadge from '../components/BranchBadge';
 import { img } from '../data/mockData';
+import usePosDocumentTitle from '../usePosDocumentTitle';
 
 const yen = (n) => '¥' + Math.round(n).toLocaleString('ja-JP');
 const STATUSES = ['new', 'preparing', 'ready', 'served', 'checked_out'];
 
 export default function RestaurantDashboard() {
+  usePosDocumentTitle();
   const auth = useMemo(() => getPosAuth(), []);
   const nav = useNavigate();
   const [orders, setOrders] = useState([]);
@@ -326,6 +328,10 @@ export default function RestaurantDashboard() {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#039;');
+    const branchName = escapeHtml(auth?.branchName || 'Nagoya Cravings');
+    const branchAddress = escapeHtml(auth?.branchAddress || '');
+    const branchPhone = escapeHtml(auth?.branchPhone || '');
+    const logoUrl = escapeHtml(img('logo.png'));
     const status = escapeHtml(order.status || 'new').toUpperCase();
     const items = (order.items || []).map((item) => `
       <tr>
@@ -350,7 +356,10 @@ export default function RestaurantDashboard() {
         body { width:72mm; margin:0 auto; color:#111; font-family:Arial,sans-serif; font-size:11pt; }
         .memo { width:72mm; }
         .brand { text-align:center; padding:2mm 0 3mm; border-bottom:2px solid #111; }
+        .brand-logo { width:18mm; height:18mm; object-fit:contain; margin:0 auto 1.5mm; display:block; border-radius:50%; }
         .brand-name { font-size:18pt; font-weight:900; letter-spacing:.5px; line-height:1; }
+        .brand-address { margin-top:1mm; font-size:8pt; line-height:1.25; }
+        .brand-phone { font-size:8pt; font-weight:800; margin-top:.5mm; }
         .brand-sub { margin-top:1.5mm; font-size:8pt; font-weight:700; letter-spacing:1.5px; }
         .table-row { display:flex; align-items:center; justify-content:space-between; gap:3mm; padding:3mm 0 2mm; }
         .table-box { border:2px solid #111; padding:2mm 3mm; text-align:center; min-width:25mm; max-width:48mm; }
@@ -380,7 +389,10 @@ export default function RestaurantDashboard() {
       </style></head>
       <body><div class="memo">
         <div class="brand">
-          <div class="brand-name">NAGOYA CRAVINGS</div>
+          <img class="brand-logo" src="${logoUrl}" alt="Nagoya Cravings">
+          <div class="brand-name">${branchName}</div>
+          ${branchAddress ? `<div class="brand-address">${branchAddress}</div>` : ''}
+          ${branchPhone ? `<div class="brand-phone">TEL ${branchPhone}</div>` : ''}
           <div class="brand-sub">RESTAURANT ORDER MEMO</div>
         </div>
         <div class="table-row">
@@ -411,13 +423,17 @@ export default function RestaurantDashboard() {
 
   const printTableBill = (bill) => {
     const escapeHtml = (value) => String(value ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');
+    const branchName = escapeHtml(auth?.branchName || 'Nagoya Cravings');
+    const branchAddress = escapeHtml(auth?.branchAddress || '');
+    const branchPhone = escapeHtml(auth?.branchPhone || '');
+    const logoUrl = escapeHtml(img('logo.png'));
     const rows = (bill.items || []).map((item) => `
       <tr><td class="qty">${escapeHtml(item.qty)}×</td><td>${escapeHtml(item.name)}</td><td class="amount">${yen(item.line_total)}</td></tr>
     `).join('');
     const notes = (bill.notes || []).map((note) => `<div>${escapeHtml(note)}</div>`).join('');
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Table ${escapeHtml(bill.table.table_number)} bill</title>
-      <style>@page{size:80mm auto;margin:3mm 4mm}*{box-sizing:border-box}body{width:72mm;margin:auto;font-family:Arial,sans-serif;color:#111}.brand{text-align:center;border-bottom:2px solid #111;padding-bottom:3mm}.brand-name{font-size:18pt;font-weight:900}.brand-sub{font-size:8pt;font-weight:800;letter-spacing:1px}.table{display:flex;justify-content:space-between;align-items:center;margin:3mm 0;border-bottom:1px dashed #111;padding-bottom:2mm}.table-no{font-size:22pt;font-weight:900}.items{width:100%;border-collapse:collapse}.items th{border-bottom:2px solid #111;font-size:8pt;padding:2mm 0}.items td{border-bottom:1px dashed #777;padding:2mm 0}.qty{width:10mm;font-weight:900}.amount{text-align:right;font-weight:900}.notes{border:2px solid #111;margin-top:3mm;padding:2mm}.total{display:flex;justify-content:space-between;border-top:2px solid #111;border-bottom:2px solid #111;margin-top:3mm;padding:2mm 0;font-size:15pt;font-weight:900}.footer{text-align:center;font-size:8pt;padding-top:3mm}</style></head>
-      <body><div class="brand"><div class="brand-name">NAGOYA CRAVINGS</div><div class="brand-sub">CONSOLIDATED TABLE BILL</div></div>
+      <style>@page{size:80mm auto;margin:3mm 4mm}*{box-sizing:border-box}body{width:72mm;margin:auto;font-family:Arial,sans-serif;color:#111}.brand{text-align:center;border-bottom:2px solid #111;padding-bottom:3mm}.brand-logo{width:18mm;height:18mm;object-fit:contain;margin:0 auto 1.5mm;display:block;border-radius:50%}.brand-name{font-size:18pt;font-weight:900}.brand-address{font-size:8pt;line-height:1.25;margin-top:1mm}.brand-phone{font-size:8pt;font-weight:800;margin-top:.5mm}.brand-sub{font-size:8pt;font-weight:800;letter-spacing:1px;margin-top:1.5mm}.table{display:flex;justify-content:space-between;align-items:center;margin:3mm 0;border-bottom:1px dashed #111;padding-bottom:2mm}.table-no{font-size:22pt;font-weight:900}.items{width:100%;border-collapse:collapse}.items th{border-bottom:2px solid #111;font-size:8pt;padding:2mm 0}.items td{border-bottom:1px dashed #777;padding:2mm 0}.qty{width:10mm;font-weight:900}.amount{text-align:right;font-weight:900}.notes{border:2px solid #111;margin-top:3mm;padding:2mm}.total{display:flex;justify-content:space-between;border-top:2px solid #111;border-bottom:2px solid #111;margin-top:3mm;padding:2mm 0;font-size:15pt;font-weight:900}.footer{text-align:center;font-size:8pt;padding-top:3mm}</style></head>
+      <body><div class="brand"><img class="brand-logo" src="${logoUrl}" alt="Nagoya Cravings"><div class="brand-name">${branchName}</div>${branchAddress ? `<div class="brand-address">${branchAddress}</div>` : ''}${branchPhone ? `<div class="brand-phone">TEL ${branchPhone}</div>` : ''}<div class="brand-sub">CONSOLIDATED TABLE BILL</div></div>
       <div class="table"><div>TABLE</div><div class="table-no">${escapeHtml(bill.table.table_number)}</div></div>
       <table class="items"><thead><tr><th>QTY</th><th align="left">ITEM</th><th align="right">AMOUNT</th></tr></thead><tbody>${rows}</tbody></table>
       ${notes ? `<div class="notes"><b>NOTES</b><div>${notes}</div></div>` : ''}
@@ -429,21 +445,26 @@ export default function RestaurantDashboard() {
   };
 
   return (
-    <main className="bg-[radial-gradient(circle_at_top_left,_rgba(249,115,22,.18),_transparent_35%),linear-gradient(135deg,#09090b,#17130f)] text-white">
+    <main className="flex min-h-screen flex-col bg-[radial-gradient(circle_at_top_left,_rgba(249,115,22,.18),_transparent_35%),linear-gradient(135deg,#09090b,#17130f)] text-white">
       <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-orange-300/15 bg-slate-950/85 px-4 py-3 backdrop-blur">
         <img src={img('logo.png')} alt="Nagoya Cravings"
           className="h-10 w-10 shrink-0 rounded-full ring-1 ring-orange-300/30" />
         <div>
-          <div className="text-xl font-black tracking-tight">Nagoya Restaurant <span className="text-orange-400">Command Center</span></div>
+          <div className="text-xl font-black tracking-tight">{auth.branchName || 'YUME GLOBAL LLC'}</div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-            <span>{auth.name} · {auth.role}</span>
-            <BranchBadge branchName={auth.branchName} />
+            <span className="rounded-md border border-orange-400/40 bg-orange-400/15 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-orange-300">
+              Restaurant Command Center
+            </span>
+            <BranchBadge branchName={auth.branchCode} />
           </div>
         </div>
+        <span className="ml-auto rounded-md bg-white/10 px-3 py-2 text-xs font-bold text-slate-200">
+          🧑‍💼 {auth.name} · {auth.role}
+        </span>
         <button
           onClick={openPosDashboard}
           disabled={openingPosDashboard}
-          className="ml-auto min-w-fit rounded-xl border border-sky-300/40 bg-sky-500/20 px-4 py-2 text-sm font-black text-white shadow-sm transition hover:bg-sky-500"
+          className="min-w-fit rounded-xl border border-sky-300/40 bg-sky-500/20 px-4 py-2 text-sm font-black text-white shadow-sm transition hover:bg-sky-500"
           title="Open POS dashboard"
         >
           ← POS Dashboard
@@ -480,7 +501,7 @@ export default function RestaurantDashboard() {
             <p className="mt-1 text-xs text-slate-500">You will be signed out of the restaurant dashboard.</p>
             <div className="mt-5 flex justify-center gap-3">
               <button onClick={() => setConfirmLogout(false)} className="rounded-xl border border-slate-300 px-5 py-2.5 text-xs font-bold text-slate-600">Cancel</button>
-              <button onClick={() => { clearPosAuth(); nav('/pos/login', { replace: true }); }} className="rounded-xl bg-red-600 px-5 py-2.5 text-xs font-black text-white">Logout</button>
+              <button onClick={() => { clearPosAuth(); nav('/pos/login', { replace: true }); }} className="rounded-xl bg-red-600 px-5 py-2.5 text-xs font-black text-white">⏻ Logout</button>
             </div>
           </div>
         </div>
@@ -1043,20 +1064,27 @@ export default function RestaurantDashboard() {
           </section>
         </div>
       )}
-      <footer className="border-t border-orange-300/15 bg-slate-950/70 px-4 py-5 text-slate-400">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
+      <footer className="mt-auto border-t border-slate-800 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 text-slate-300">
+        <div className="flex w-full flex-col items-center gap-3 px-5 py-5 text-center sm:flex-row sm:justify-between sm:text-left">
           <div className="flex items-center gap-3">
             <img src={img('logo.png')} alt="Nagoya Cravings"
-              className="h-10 w-10 shrink-0 rounded-full ring-1 ring-orange-300/30" />
+              className="h-9 w-9 rounded-full ring-2 ring-emerald-400/30" />
             <div>
-              <div className="text-sm font-black text-white">Nagoya Cravings Restaurant</div>
-              <div className="text-[11px]">Restaurant operations · Kitchen · Tables · Sales</div>
+              <div className="text-sm font-black text-white">Yume Global LLC POS</div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Operations Dashboard</div>
             </div>
           </div>
-          <div className="text-[11px]">
-            Logged in: <span className="font-bold text-orange-300">{auth.name}</span>
-            <span className="mx-2 text-slate-600">•</span>
-            © {new Date().getFullYear()} Nagoya Cravings
+          <div className="flex flex-wrap items-center justify-center gap-2 text-[10px] sm:justify-end">
+            <span className="rounded-full border border-emerald-400/20 bg-emerald-400/10 px-3 py-1.5 font-bold text-emerald-300">● System online</span>
+            <span className="text-slate-400">© {new Date().getFullYear()} Yume Global LLC</span>
+            <span className="text-slate-600">•</span>
+            <span>
+              Developed by{' '}
+              <a href="https://a2technologiesbd.com" target="_blank" rel="noopener noreferrer"
+                className="font-black text-sky-300 underline decoration-sky-400/40 underline-offset-2 hover:text-sky-200">
+                A2 Technologies
+              </a>
+            </span>
           </div>
         </div>
       </footer>
