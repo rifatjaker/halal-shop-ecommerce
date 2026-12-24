@@ -130,6 +130,8 @@ CREATE TABLE IF NOT EXISTS products (
   brand       VARCHAR(80)  NULL,
   weight      VARCHAR(40)  NULL,
   price       INT UNSIGNED NOT NULL,                 -- JPY, tax-inclusive
+  price_excl  DECIMAL(10,2) NULL,                    -- JPY, tax-exclusive
+  tax_percent DECIMAL(5,2) NOT NULL DEFAULT 10.00,  -- tax rate used for calculation
   old_price   INT UNSIGNED NULL,                     -- pre-discount price (null = no sale)
   image       VARCHAR(255) NULL,                     -- /media/products/<file> (private storage)
   barcode     VARCHAR(48)  NULL,                     -- JAN/EAN-13 or Code 128 (any printable ASCII ≤ 48)

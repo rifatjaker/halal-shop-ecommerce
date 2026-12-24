@@ -686,7 +686,7 @@ if ($method === 'GET' && $path === '/api/pos/admin/products') {
     $cat = trim((string)($_GET['cat'] ?? ''));
 
     $sql = 'SELECT p.id, p.slug, p.name, p.name_jp, p.category_id, p.sub_category, p.brand,
-                   p.weight, p.price, p.old_price, p.image, p.barcode, p.stock, p.rating,
+                   p.weight, p.price, p.price_excl, p.tax_percent, p.old_price, p.image, p.barcode, p.stock, p.rating,
                    p.is_new, p.is_popular, p.is_ramadan, p.is_active,
                    c.slug AS category, c.name AS category_name
               FROM products p
@@ -749,6 +749,29 @@ function product_payload(array $b, bool $creating, int $branchId = 0): array
         $price = (int)$b['price'];
         if ($price < 0) $errors[] = 'Price cannot be negative';
         else $f['price'] = $price;
+    }
+    if (isset($b['price_excl'])) {
+        if (!is_numeric($b['price_excl'])) {
+            $errors[] = 'Tax-exclusive price is invalid';
+        } else {
+            $priceExcl = (float)$b['price_excl'];
+            if (!is_finite($priceExcl) || $priceExcl < 0 || $priceExcl > 99999999.99) $errors[] = 'Tax-exclusive price must be between 0 and 99,999,999.99';
+            else $f['price_excl'] = round($priceExcl, 2);
+        }
+    }
+    if (isset($b['tax_percent'])) {
+        if (!is_numeric($b['tax_percent'])) {
+            $errors[] = 'Tax percent is invalid';
+        } else {
+            $taxPercent = (float)$b['tax_percent'];
+            if (!is_finite($taxPercent) || $taxPercent < 0 || $taxPercent > 100) $errors[] = 'Tax percent must be between 0 and 100';
+            else $f['tax_percent'] = round($taxPercent, 2);
+        }
+    }
+    if (array_key_exists('price_excl', $b) !== array_key_exists('tax_percent', $b)) {
+        $errors[] = 'Tax-exclusive price and tax percent must be provided together';
+    } elseif (isset($f['price_excl'], $f['tax_percent'])) {
+        $f['price'] = (int)round($f['price_excl'] * (1 + $f['tax_percent'] / 100));
     }
     if (array_key_exists('old_price', $b)) {
         $op = $b['old_price'] === null || $b['old_price'] === '' ? null : (int)$b['old_price'];
@@ -893,6 +916,7 @@ if ($method === 'POST' && $path === '/api/pos/admin/products') {
     $branchId = (int)$claims['branch_id'];
     [$errors, $f, $manufacturerBarcodes] = product_payload(json_body(), true, $branchId);
     if (!isset($f['price'])) $errors[] = 'Price is required';
+    if (!isset($f['price_excl'], $f['tax_percent'])) $errors[] = 'Tax-exclusive price and tax percent are required';
     if (!isset($f['stock'])) $f['stock'] = 0; // default
     if ($errors) json_out(422, ['error' => 'validation', 'message' => implode(' / ', $errors)]);
 

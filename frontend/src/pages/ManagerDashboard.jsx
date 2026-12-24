@@ -407,6 +407,12 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
     category_id: initial?.category_id || '',
     brand: initial?.brand || '',
     weight: initial?.weight || '',
+    price_excl: initial?.price_excl != null
+      ? initial.price_excl
+      : initial?.price != null
+        ? Math.round(Number(initial.price) / (1 + (Number(initial?.tax_percent ?? 10) / 100)))
+        : '',
+    tax_percent: initial?.tax_percent ?? 10,
     price: initial?.price ?? '',
     old_price: initial?.old_price ?? '',
     stock: initial?.stock ?? 0,
@@ -428,6 +434,18 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
   const duplicateName = err === 'A product with this name already exists';
   const set = (k) => (e) =>
     setF((p) => ({ ...p, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
+  const setTaxPrice = (k) => (e) => {
+    const value = e.target.value;
+    setF((p) => {
+      const next = { ...p, [k]: value };
+      const priceExcl = Number(next.price_excl);
+      const taxPercent = Number(next.tax_percent);
+      next.price = next.price_excl === '' || !Number.isFinite(priceExcl)
+        ? ''
+        : String(Math.round(priceExcl * (1 + (Number.isFinite(taxPercent) ? taxPercent : 0) / 100)));
+      return next;
+    });
+  };
   // image changed since the modal opened (shows the "will replace" note)
   const imageDirty = f.image !== (initial?.image || '');
 
@@ -463,6 +481,8 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
       brand: f.brand,
       weight: f.weight,
       price: f.price,
+      price_excl: f.price_excl,
+      tax_percent: f.tax_percent,
       old_price: f.old_price === '' ? null : f.old_price,
       stock: f.stock,
       barcode: f.barcode,
@@ -564,9 +584,22 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
             </select>
           </label>
           <label className="block">
-            <span className="text-[11px] font-bold text-slate-500">Price (¥, tax incl.) *</span>
-            <input required type="number" min="0" value={f.price} onChange={set('price')}
+            <span className="text-[11px] font-bold text-slate-500">Price (¥, tax exclude.) *</span>
+            <input required type="number" min="0" step="0.01" value={f.price_excl} onChange={setTaxPrice('price_excl')}
               className="mt-1 w-full rounded-lg border border-red-400 px-3 py-2 text-sm tabular-nums outline-none focus:border-red-600 focus:ring-2 focus:ring-red-200" />
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-bold text-slate-500">Tax % *</span>
+            <div className="mt-1 flex rounded-lg border border-red-400 focus-within:border-red-600 focus-within:ring-2 focus-within:ring-red-200">
+              <input required type="number" min="0" max="100" step="0.01" value={f.tax_percent} onChange={setTaxPrice('tax_percent')}
+                className="min-w-0 flex-1 rounded-l-lg px-3 py-2 text-sm tabular-nums outline-none" />
+              <span className="grid place-items-center border-l border-red-300 px-3 text-sm font-bold text-slate-500">%</span>
+            </div>
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-bold text-slate-500">Price (¥, tax incl.) *</span>
+            <input required readOnly type="number" min="0" value={f.price}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-100 px-3 py-2 text-sm tabular-nums outline-none" />
           </label>
           <label className="block">
             <span className="text-[11px] font-bold text-slate-500">Old price (¥, optional — sale tag)</span>
