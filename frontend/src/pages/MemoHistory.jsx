@@ -233,9 +233,11 @@ export default function MemoHistory() {
       {reprint && (
         <div className="print-area rcpt-paper px-4 pb-4 pt-5 text-slate-800" style={{ fontFamily: 'monospace, serif' }}>
           <div className="text-center">
-            <img src={img('logo.png')} alt="Nagoya Cravings" className="mx-auto mb-1 h-12 w-12 rounded-full" />
+            <img src={img('logo.png')} alt="Nagoya Cravings" className="mx-auto mb-1 h-16 w-16 rounded-full" />
           </div>
-          <div className="text-center text-sm font-bold tracking-widest">{auth?.branchName || 'Nagoya Cravings'}</div>
+          <div className="text-center font-black tracking-wide" style={{ fontFamily: 'Arial, sans-serif', fontSize: '18pt', lineHeight: 1.1 }}>
+            {auth?.branchName || 'Nagoya Cravings'}
+          </div>
           <div className="mt-1 text-center text-[11px] text-slate-500">
             {auth?.branchAddress && <div>{auth.branchAddress}</div>}
             {auth?.branchPhone && <div>TEL {auth.branchPhone}</div>}

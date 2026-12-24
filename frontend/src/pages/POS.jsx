@@ -927,9 +927,9 @@ export default function POS() {
             >
               <div className="text-center">
                 <img src={img('logo.png')} alt="Nagoya Cravings"
-                  className="mx-auto mb-1 h-12 w-12 rounded-full" />
+                  className="mx-auto mb-1 h-16 w-16 rounded-full" />
               </div>
-              <div className="text-center text-sm font-bold tracking-widest">
+              <div className="text-center font-black tracking-wide" style={{ fontFamily: 'Arial, sans-serif', fontSize: '18pt', lineHeight: 1.1 }}>
                 {staff.branchName || 'Nagoya Cravings'}
               </div>
               <div className="mt-1 text-center text-[11px] text-slate-500">
