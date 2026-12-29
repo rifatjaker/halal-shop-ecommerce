@@ -3,6 +3,7 @@
 > ⚠️ **এই phase-এ শুধু POS লাইভ হবে।** EC সাইট (ecommerce) এখনো deploy হবে না —
 > তাই ডেমো প্রোডাক্ট ইমেজ (`products/`, `categories/`) এই package-এ নেই।
 > POS-এর সব প্রোডাক্ট ইমেজ DB থেকে আসে → `private/NagoyaCravings/uploads/` থেকে serve হয়।
+> Restaurant menu photos-ও private storage থেকে serve হয় → `uploads/restaurant/`।
 > যা আছে তা POS-এর জন্য দরকারি জিনিসই।
 
 > 📁 **Deploy location: SUB-FOLDER.** পুরো app টা একটা ফোল্ডারের ভেতরে থাকবে:
@@ -14,22 +15,20 @@
 ```
 deploy/
 ├── public_html/
-│   └── NagoyaCravings/           ← এই ফোল্ডারটা পুরোটা upload করুন →
-│                                 domains/soft.a2technologiesbd.com/public_html/
+│   └── NagoyaCravings/           ← এই ফোল্ডারটা পুরোটা upload করুন → domains/soft.a2technologiesbd.com/public_html/
 │   ├── index.html · assets/ · favicon.svg · icons.svg   (React SPA — এর ভেতরেই /pos আছে)
 │   ├── index.php                 (PHP API front controller)
 │   ├── .htaccess                 (routing + security — POS-only redirect সহ, নিচে দেখুন)
 │   └── route.php                 (শুধু php -S টেস্টের জন্য — Apache-তে unused, ডিলিট করা যায়)
 │
 └── private/
-    └── NagoyaCravings/           ← এই ফোল্ডারটা পুরোটা upload করুন →
-                                  domains/soft.a2technologiesbd.com/private/ (public_html এর বাইরে!)
+    └── NagoyaCravings/           ← এই ফোল্ডারটা পুরোটা upload করুন → domains/soft.a2technologiesbd.com/private/ (public_html এর বাইরে!)
         ├── .env                  ← ✅ DB pass + JWT_SECRET + PRIVATE_ROOT আগেই বসানো আছে
         ├── backend/{lib,config}/ ← PHP API code (web থেকে পৌঁছানো যায় না)
-        ├── uploads/{products,categories}/   ← ৬২ প্রোডাক্ট ইমেজ + ৯ ক্যাটাগরি ব্যানার (DB থেকে serve হয়)
+        ├── uploads/{products,categories,restaurant}/ ← Restaurant menu photos-সহ DB থেকে serve হওয়া ইমেজ
         └── logs/
 
-(sql/ ফোল্ডারটা deploy এর রুটে আছে — phpMyAdmin import এর জন্য)
+(sql/ ফোল্ডারটা project root-এ আছে — phpMyAdmin import-এর জন্য; public_html-এ upload করবেন না)
 ```
 
 💡 **দুটো ফোল্ডারের নাম একই (NagoyaCravings) কিন্তু জায়গা আলাদা:**
@@ -40,11 +39,14 @@ deploy/
 1. **MySQL**: cPanel → MySQL Database Wizard
    - DB: `a2techno_nagoya_cravings`, user + strong password নিন
 2. **Schema + Seed**: cPanel → phpMyAdmin → DB সিলেক্ট → Import
-   - `deploy/sql/schema.sql`
-   - `deploy/sql/seed_products.sql`  ← ৬০ প্রোডাক্ট + বারকোড সহ
-   - ⚠️ **আগের ডিবি আপডেট করতে হলে**: `deploy/sql/migration_returns.sql` একবার import করুন
+   - `sql/schema.sql`
+   - `sql/seed_products.sql`  ← ৬০ প্রোডাক্ট + বারকোড সহ
+   - ⚠️ **আগের ডিবি আপডেট করতে হলে**: `sql/migration_returns.sql` একবার import করুন
      (শুধু return টেবিল যোগ করে — আগের প্রোডাক্ট/স্টক/সেলস ডেটা অক্ষত থাকে।
      `seed_products.sql` আবার import করবেন না — ওটা `DELETE FROM products` করে!)
+   - Restaurant Menu Management-এর জন্য `sql/migration_restaurant.sql` এবং
+     `sql/seed_restaurant_menu.sql` import করুন (আগে `schema.sql` import থাকতে হবে)।
+     Menu photos আগে থেকেই `deploy/private/NagoyaCravings/uploads/restaurant/`-এ রাখা আছে।
 3. **.env** — আর এডিট লাগবে না: `private/NagoyaCravings/.env`-এ DB pass + JWT_SECRET + PRIVATE_ROOT আগেই বসানো আছে। শুধু server-এ upload করার পর মিলিয়ে নিন:
    ```
    DB_NAME=a2techno_nagoya_cravings
