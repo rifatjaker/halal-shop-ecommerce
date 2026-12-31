@@ -1,10 +1,11 @@
 # 🚀 Nagoya Cravings — POS Deploy Steps (upload & run)
 
-> ⚠️ **এই phase-এ শুধু POS লাইভ হবে।** EC সাইট (ecommerce) এখনো deploy হবে না —
-> তাই ডেমো প্রোডাক্ট ইমেজ (`products/`, `categories/`) এই package-এ নেই।
-> POS-এর সব প্রোডাক্ট ইমেজ DB থেকে আসে → `private/NagoyaCravings/uploads/` থেকে serve হয়।
+> ⚠️ এই guide POS/backend deploy-এর জন্য। Website-এর আলাদা build
+> `deploy/public_html/website/`-এ থাকে; সেটি `nagoyacravings.com`-এ আলাদাভাবে upload হবে।
+> Website-এর live product/category/branch data পেতে নিচের `GET /api/catalog` backend
+> route deploy এবং verify করতে হবে। POS-এর product images DB থেকে
+> `private/NagoyaCravings/uploads/` দিয়ে serve হয়।
 > Restaurant menu photos-ও private storage থেকে serve হয় → `uploads/restaurant/`।
-> যা আছে তা POS-এর জন্য দরকারি জিনিসই।
 
 > 📁 **Deploy location: SUB-FOLDER.** পুরো app টা একটা ফোল্ডারের ভেতরে থাকবে:
 > `domains/soft.a2technologiesbd.com/public_html/NagoyaCravings/`
@@ -17,7 +18,9 @@ deploy/
 ├── public_html/
 │   └── NagoyaCravings/           ← এই ফোল্ডারটা পুরোটা upload করুন → domains/soft.a2technologiesbd.com/public_html/
 │   ├── index.html · assets/ · favicon.svg · icons.svg   (React SPA — এর ভেতরেই /pos আছে)
-│   ├── index.php                 (PHP API front controller)
+│   ├── index.php                 (POS API front controller)
+│   ├── ecommerce-api.php         (separate ecommerce API routes)
+│   ├── bootstrap.php             (shared API configuration/bootstrap)
 │   ├── .htaccess                 (routing + security — POS-only redirect সহ, নিচে দেখুন)
 │   └── route.php                 (শুধু php -S টেস্টের জন্য — Apache-তে unused, ডিলিট করা যায়)
 │
@@ -30,6 +33,12 @@ deploy/
 
 (sql/ ফোল্ডারটা project root-এ আছে — phpMyAdmin import-এর জন্য; public_html-এ upload করবেন না)
 ```
+
+## Website (separate domain)
+- Build: `npm run build:website` from `frontend/`
+- Upload everything in `deploy/public_html/website/` to `nagoyacravings.com/public_html/`
+- Routine UI builds preserve `.htaccess`; upload that file again only if Website routing rules change.
+- আগে backend-এর `GET /api/catalog` route deploy করুন; না হলে Website live catalog দেখাতে পারবে না।
 
 💡 **দুটো ফোল্ডারের নাম একই (NagoyaCravings) কিন্তু জায়গা আলাদা:**
 - `deploy/public_html/NagoyaCravings/` → server-এর `public_html/`-এর ভেতরে যাবে (web-এ accessible)
@@ -44,6 +53,42 @@ deploy/
    - ⚠️ **আগের ডিবি আপডেট করতে হলে**: `sql/migration_returns.sql` একবার import করুন
      (শুধু return টেবিল যোগ করে — আগের প্রোডাক্ট/স্টক/সেলস ডেটা অক্ষত থাকে।
      `seed_products.sql` আবার import করবেন না — ওটা `DELETE FROM products` করে!)
+   - Ecommerce admin login-এর জন্য `admin_users` table `schema.sql`-এ আছে;
+     পুরোনো DB-তে table না থাকলে `sql/migration_ecommerce_admin_users.sql` import করুন।
+     Schema-র demo admin password production-এর আগে পরিবর্তন করুন।
+   - Website footer social links চালু করতে `sql/migration_ecommerce_social_links.sql`
+     import করুন (নতুন DB-তে table `schema.sql`-এই তৈরি হবে)।
+   - Website delivery fee ও free-delivery threshold EC Control Panel থেকে edit করতে
+     `sql/migration_ecommerce_delivery_settings.sql` import করুন (নতুন DB-তে table
+     এবং initial ¥900/¥10,000 settings `schema.sql`-এই তৈরি হবে)।
+   - Footer-এর Halal Certificate URL, contact number ও WhatsApp link EC Control Panel-এর
+     Customer Care menu থেকে edit করতে `sql/migration_ecommerce_customer_care.sql`
+     import করুন (`admin_users` table আগে থাকতে হবে; নতুন DB-তে empty settings-সহ
+     table `schema.sql`-এই তৈরি হবে)।
+     Certificate PDF public HTTPS URL হিসেবে দিতে হবে; blank রাখলে footer-এ link দেখাবে না।
+   - Footer newsletter signup চালু করতে `sql/migration_ecommerce_newsletter.sql`
+     import করুন (নতুন DB-তে table `schema.sql`-এই তৈরি হবে)। Signup email DB-তে
+     সংরক্ষণ হবে; এই সিস্টেম নিজে newsletter email পাঠায় না।
+   - Website customer Register/Login চালু করতে `sql/migration_ecommerce_customers.sql`
+     import করুন (নতুন DB-তে table `schema.sql`-এই তৈরি হবে)। Password hash করে
+     সংরক্ষণ হয়; সফল register/login customer JWT দেয়।
+   - Signed-in checkout-এ delivery details পরের order-এও prefill করতে
+     `sql/migration_ecommerce_customer_profiles.sql` import করুন (নতুন DB-তে table
+     `schema.sql`-এই তৈরি হবে)। Online order সফলভাবে place হলেই সর্বশেষ phone,
+     postal code ও address customer account-এ সেভ হবে; guest checkout অপরিবর্তিত।
+   - Website checkout/order dashboard চালু করতে `sql/migration_ecommerce_orders.sql`
+     import করুন (নতুন DB-তে দুটো order table `schema.sql`-এই তৈরি হবে)।
+     PayPay payment gateway যুক্ত নেই; admin receipt externally verify করে received mark করবে।
+   - Online order-এর stock main branch থেকে reserve করতে
+     `sql/migration_ecommerce_main_branch_stock.sql` import করুন (আগে
+     `migration_branch_system.sql` এবং `migration_ecommerce_orders.sql` থাকতে হবে;
+     নতুন DB-তে fieldগুলো `schema.sql`-এই তৈরি হবে)। প্রথম active branch—সাধারণত
+     Branch-1—main হবে। Migration-এর আগে পুরোনো pending/confirmed/out-for-delivery
+     orderগুলো resolve করুন; সেগুলো stock reserve করেনি। Migration ও নতুন API
+     deploy শেষ না হওয়া পর্যন্ত online checkout সাময়িক বন্ধ রাখুন।
+     এরপর POS Branch Management থেকে অন্য branch-কে main করা যাবে। Online order
+     checkout-এ main branch-এর stock কমবে; reject/cancel করলে সেই branch-এই stock
+     ফেরত যাবে। Delivered order-এর stock কাটা থাকবে।
    - Restaurant Menu Management-এর জন্য `sql/migration_restaurant.sql` এবং
      `sql/seed_restaurant_menu.sql` import করুন (আগে `schema.sql` import থাকতে হবে)।
      Menu photos আগে থেকেই `deploy/private/NagoyaCravings/uploads/restaurant/`-এ রাখা আছে।
@@ -51,10 +96,10 @@ deploy/
    ```
    DB_NAME=a2techno_nagoya_cravings
    DB_USER=a2techno_nagoya_cravings
-   DB_PASS=eLzJjx32BmGf3cacwbR5   ← cPanel-এ এই user+pass আছে কিনা মিলিয়ে নিন
-   JWT_SECRET=oKKQJK074iKsY4lxDrmR2GfWy7Ra2SQiJvKhUw1KEQasJYqyQMwLp/mWxwOC4mDl
+   DB_PASS=<set securely on server>
+   JWT_SECRET=<generate a unique value on server>
    PRIVATE_ROOT=/home/a2techno/domains/soft.a2technologiesbd.com/private/NagoyaCravings
-   CORS_ORIGINS=https://soft.a2technologiesbd.com
+   CORS_ORIGINS=https://nagoyacravings.com,https://www.nagoyacravings.com,https://soft.a2technologiesbd.com
    ```
 4. **Upload** (File Manager-এ দুটো ফোল্ডারই পুরোটা drag করুন):
    - `deploy/public_html/NagoyaCravings/` (ফোল্ডারটা) → `public_html/`-এর ভেতরে
@@ -63,12 +108,21 @@ deploy/
 5. **PHP version**: cPanel → Select PHP Version → 8.2+; extensions: pdo_mysql, mbstring, openssl, fileinfo (সাধারণত on থাকে)
 6. **Permissions**: private/NagoyaCravings → 750 (uploads + logs → 755)
 
-## .htaccess — POS-only mode (already configured)
+## .htaccess — backend-domain POS root redirect
 - `https://soft.a2technologiesbd.com/NagoyaCravings/` খুললে সরাসরি **/NagoyaCravings/pos**-এ redirect হবে — EC ডেমো পেজ কেউ দেখবে না
-- `/NagoyaCravings/api/*` + `/NagoyaCravings/media/*` → PHP API · বাকি সব → SPA
-- 🔔 **EC সাইট পরে লাইভ করার দিন**: `.htaccess` খুলে "POS-ONLY PHASE" ব্লকের ২ লাইন ডিলিট করুন (মার্ক করা আছে)
+- `/NagoyaCravings/api/catalog` → separate ecommerce API; POS API/media → POS API controller
+- Storefront আলাদা `nagoyacravings.com` domain-এ থাকবে, তাই Website deploy হলেও backend domain-এর POS root redirect সরাবেন না
+- Website-এর live product catalog পেতে backend-এর নতুন `GET /api/catalog` route deploy করুন:
+  `backend/public/ecommerce-api.php` ও `backend/public/bootstrap.php` → একই public folder-এ upload করুন।
+  `backend/public/.htaccess`-ও upload করুন, যাতে `/api/catalog` আলাদা ecommerce controller-এ route হয়।
+  `backend/public/index.php` শুধু shared bootstrap ব্যবহার করবে; POS route logic অপরিবর্তিত।
+  `backend/config/config.php` → `private/NagoyaCravings/backend/config/config.php`।
+  `.env`-এর `CORS_ORIGINS`-এ `https://nagoyacravings.com` থাকতে হবে।
+  Catalog active main branch-এর product/price/stock দেখায়; branch locations আলাদা করে দেখায়।
 
 ## Verify (ব্রাউজারে)
+- `https://soft.a2technologiesbd.com/NagoyaCravings/api/catalog` → HTTP 200 JSON; `products`, `categories`, `branches` arrays থাকতে হবে
+- `https://nagoyacravings.com` → Home/Shop-এ DB catalog; DevTools Network-এ `/api/catalog` request 200
 - `https://soft.a2technologiesbd.com/NagoyaCravings/` → POS login-এ redirect হবে
 - Login: `TANAKA` / `1234` → register খুলবে, ৬০ প্রোডাক্ট DB থেকে আসবে
 - Scan test: প্রোডাক্ট ১ এর barcode `4500000000001` টাইপ + Enter → cart-এ যোগ হবে

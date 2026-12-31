@@ -1,16 +1,30 @@
-# React + Vite
+# Frontend apps
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+POS and ecommerce have separate React/Vite source trees:
 
-Currently, two official plugins are available:
+- `pos/` — POS register, manager, restaurant and POS administration screens.
+- `website/` — ecommerce storefront and ecommerce admin screens.
+- `public/` — shared static branding/product assets only.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+The root `package.json` is the shared toolchain. App source, routes, contexts,
+styles and Vite configuration are kept separate.
 
-## React Compiler
+## Development
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+```powershell
+npm run dev:pos
+npm run dev:website
+```
 
-## Expanding the Oxlint configuration
+## Production builds
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+```powershell
+npm run build:pos
+npm run build:website
+```
+
+POS output is staged in `../deploy/public_html/NagoyaCravings/`; its build
+preserves the PHP API files in that folder. Website output is staged in
+`../deploy/public_html/website/`. Website builds preserve `.htaccess`, so
+routine UI changes do not require uploading it again. Upload it only when the
+Website routing rules change. Upload each app output to its own domain.

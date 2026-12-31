@@ -1,4 +1,6 @@
 node_modules/
 dist/
+pos/dist/
+website/dist/
 *.log
 .DS_Store

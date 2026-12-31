@@ -3,7 +3,8 @@
 #
 # This folder contains BOTH the frontend (React build) and the
 # PHP API. Routing rules:
-#   /api/*  and /media/*  → index.php (backend front controller)
+#   /api/catalog + /api/ecommerce/* → ecommerce-api.php
+#   /api/pos/* and /media/* → index.php (POS front controller)
 #   everything else       → static file if it exists, else the
 #                           SPA entry (index.html) for client routes
 #                           like /shop, /pos, /admin
@@ -19,18 +20,22 @@ DirectoryIndex index.html index.php
   RewriteCond %{HTTP:Authorization} .
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-  # 1) Backend API + media streaming → PHP front controller
+  # 1) Ecommerce API routes are isolated from the POS controller.
+  RewriteRule ^api/(catalog|ecommerce)(/|$) ecommerce-api.php [QSA,L]
+
+  # 2) POS API + media streaming → POS front controller
   RewriteRule ^(api|media)(/|$) index.php [L]
 
-  # 1b) Block any stray private/backend folder probes (they don't live here,
+  # Block any stray private/backend folder probes (they don't live here,
   #     but a denied 403 is safer than a SPA 200)
   RewriteRule ^(private|backend)(/|$) - [F]
 
-  # ── POS-ONLY PHASE ──────────────────────────────────────────
-  # এখন শুধু POS লাইভ, EC সাইট পরে ডিপ্লয় হবে।
+  # ── POS ROOT REDIRECT ───────────────────────────────────────
+  # The storefront is hosted on nagoyacravings.com. Keep this
+  # backend-domain root redirect pointed at the POS register.
   # App root (/NagoyaCravings/ বা index.html) খুললেই POS-এ পাঠাও,
   # যাতে স্টাফরা সরাসরি লগইন পায় এবং EC ডেমো পেজ কেউ না দেখে।
-  # ⚠️ EC সাইট লাইভ করার দিন এই পুরো POS-ONLY ব্লকটা ডিলিট করে দিতে হবে।
+  # Remove only if the storefront is intentionally moved onto this domain.
   #
   # NOTE: %{THE_REQUEST} ব্যবহার হয়েছে (%{REQUEST_URI} নয়) কারণ এটা
   # ব্রাউজারের আসল request line — internal redirect-এ বদলায় না।
@@ -40,14 +45,14 @@ DirectoryIndex index.html index.php
   #   /NagoyaCravings/ · /NagoyaCravings · /NagoyaCravings/index.html (+query)
   RewriteCond "%{THE_REQUEST}" "^[A-Z]+[[:space:]]/NagoyaCravings(/index[.]html)?/?[[:space:]?]"
   RewriteRule ^ /NagoyaCravings/pos [R=302,L]
-  # ── end POS-ONLY PHASE ─────────────────────────────────────
+  # ── end POS ROOT REDIRECT ──────────────────────────────────
 
-  # 2) Existing files/dirs (js, css, images, favicon) served directly
+  # Existing files/dirs (js, css, images, favicon) served directly
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
 
-  # 3) SPA fallback: every other path → index.html (React Router)
+  # SPA fallback: every other path → index.html (React Router)
   RewriteRule ^ index.html [L]
 </IfModule>
 

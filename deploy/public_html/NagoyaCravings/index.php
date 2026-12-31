@@ -9,6 +9,8 @@ declare(strict_types=1);
  *
  * Routes:
  *   POST /api/pos/auth/login            { staffId, password } → { token, staff }
+ *   POST /api/admin/auth/login          { email, password } → { token, user }
+ *   POST /api/admin/auth/change-password (admin Bearer) → password updated
  *   GET  /api/pos/auth/me               (Bearer) → { staff }
  *   GET  /api/pos/dashboard             (manager Bearer) → stats + low stock
  *   GET  /api/pos/stock-report          (manager Bearer) → stock report (summary + items)
@@ -26,63 +28,7 @@ declare(strict_types=1);
  * Dev server:  php -S 127.0.0.1:8010 -t backend/public backend/public/route.php
  */
 
-// ---- locate backend code base (lib/config) ----
-// PRIVATE folder pointer (outside public_html). The first existing one wins:
-//   cPanel standard :  /home/a2techno/domains/a2technologiesbd.com
-//                       ├── private/NagoyaCravings/backend/lib
-//                       └── public_html/index.php   → __DIR__ . '/../private/...'
-//   alternate depth :  if index.php ever sits one level deeper, or private
-//                       lives at the domains level → __DIR__ . '/../../private/...'
-//   dev             :  backend/public/index.php        → backend/lib
-// You can also force it with an environment variable: NC_BACKEND_BASE
-$BASE = null;
-$candidates = array_filter([
-    getenv('NC_BACKEND_BASE') ?: null,                            // manual override
-    __DIR__ . '/../private/NagoyaCravings/backend',               // LIVE (cPanel standard)
-    __DIR__ . '/../../private/NagoyaCravings/backend',            // LIVE (alternate depth)
-    __DIR__ . '/..',                                              // DEV:  backend/public → backend
-]);
-foreach ($candidates as $base) {
-    if (is_file($base . '/lib/Db.php')) { $BASE = $base; break; }
-}
-if ($BASE === null) {
-    http_response_code(500);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode(['error' => 'server', 'message' => 'backend lib not found — check private folder placement']);
-    exit;
-}
-define('NC_BASE', $BASE);
-
-define('TAX_RATE_CALC', 0.1); // consumption tax (matches POS UI)
-define('LOW_STOCK_AT', 10);  // dashboard low-stock alert threshold (0 = sold out)
-
-require $BASE . '/lib/http.php';
-require $BASE . '/lib/Env.php';
-require $BASE . '/lib/Db.php';
-require $BASE . '/lib/Jwt.php';
-
-$cfg = require NC_BASE . '/config/config.php';
-send_cors_headers($cfg['cors']);
-
-$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$path   = rtrim(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/', '/');
-
-/* Sub-folder deploy support: when the app lives at e.g.
- * /NagoyaCravings/ (index.php + .htaccess inside that folder), the
- * request path carries the folder prefix (/NagoyaCravings/api/...).
- * Strip the folder prefix so routes keep matching /api/... and
- * /media/... no matter where the app is mounted.
- * Only applied when SCRIPT_NAME really points at index.php (Apache
- * rewrite); the php -S built-in server puts the request path in
- * SCRIPT_NAME, where stripping would corrupt routes. */
-$scriptName = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
-if (substr($scriptName, -10) === '/index.php') {
-    $folder = rtrim(dirname($scriptName), '/');
-    if ($folder !== '' && strpos($path, $folder) === 0) {
-        $path = substr($path, strlen($folder));
-        if ($path === '') $path = '/';
-    }
-}
+require __DIR__ . '/bootstrap.php';
 
 /* ---------------- logger (private logs dir, outside public_html) ---------------- */
 function app_log(string $channel, array $data): void
@@ -95,6 +41,72 @@ function app_log(string $channel, array $data): void
         date('c') . ' ' . json_encode($data, JSON_UNESCAPED_UNICODE) . PHP_EOL,
         FILE_APPEND
     );
+}
+
+function require_ec_admin_claims(array $cfg): array
+{
+    $token = bearer_token();
+    if (!$token) {
+        json_out(401, ['error' => 'auth', 'message' => 'Admin login required']);
+    }
+
+    try {
+        $claims = Jwt::verify($token, $cfg['audiences']['admin']);
+    } catch (RuntimeException $e) {
+        json_out(401, ['error' => 'auth', 'message' => 'Invalid or expired admin session']);
+    }
+    if (($claims['role'] ?? '') !== 'admin' || (int)($claims['sub'] ?? 0) < 1) {
+        json_out(403, ['error' => 'forbidden', 'message' => 'EC admin permission required']);
+    }
+    return $claims;
+}
+
+function social_link_response(array $link): array
+{
+    return [
+        'id' => (int)$link['id'],
+        'label' => $link['label'],
+        'icon' => $link['icon'],
+        'url' => $link['url'],
+        'sortOrder' => (int)$link['sort_order'],
+    ];
+}
+
+function validated_social_link_input(array $body): array
+{
+    $label = trim((string)($body['label'] ?? ''));
+    $icon = trim((string)($body['icon'] ?? ''));
+    $url = trim((string)($body['url'] ?? ''));
+    $sortOrder = filter_var($body['sortOrder'] ?? 0, FILTER_VALIDATE_INT);
+    $labelLength = preg_match_all('/./us', $label, $matches);
+
+    if ($labelLength === false || $labelLength < 1 || $labelLength > 80) {
+        json_out(422, ['error' => 'validation', 'message' => 'Platform name must be 1-80 characters']);
+    }
+    if ($icon === '' || strlen($icon) > 32) {
+        json_out(422, ['error' => 'validation', 'message' => 'A valid icon is required']);
+    }
+    if (
+        strlen($url) > 2048 ||
+        filter_var($url, FILTER_VALIDATE_URL) === false
+    ) {
+        json_out(422, ['error' => 'validation', 'message' => 'Enter a valid social link URL']);
+    }
+    $urlParts = parse_url($url);
+    if (
+        !is_array($urlParts) ||
+        !in_array(strtolower((string)($urlParts['scheme'] ?? '')), ['http', 'https'], true) ||
+        empty($urlParts['host']) ||
+        isset($urlParts['user']) ||
+        isset($urlParts['pass'])
+    ) {
+        json_out(422, ['error' => 'validation', 'message' => 'Social link URLs must use http or https']);
+    }
+    if ($sortOrder === false || $sortOrder < 0 || $sortOrder > 65535) {
+        json_out(422, ['error' => 'validation', 'message' => 'Display order must be between 0 and 65535']);
+    }
+
+    return ['label' => $label, 'icon' => $icon, 'url' => $url, 'sortOrder' => $sortOrder];
 }
 
 /* ================================================================
@@ -188,6 +200,696 @@ if ($method === 'POST' && $path === '/api/pos/auth/login') {
         ],
         'expiresIn' => $cfg['jwt']['ttl'],
     ]);
+}
+
+/* POST /api/admin/auth/login — ecommerce admin login (audience "admin") */
+if ($method === 'POST' && $path === '/api/admin/auth/login') {
+    $body = json_body();
+    $email = strtolower(trim((string)($body['email'] ?? '')));
+    $password = (string)($body['password'] ?? '');
+
+    if ($email === '' || $password === '') {
+        json_out(422, ['error' => 'validation', 'message' => 'Email and password are required']);
+    }
+    if (
+        strlen($email) > 120 ||
+        strlen($password) > 128 ||
+        filter_var($email, FILTER_VALIDATE_EMAIL) === false
+    ) {
+        json_out(422, ['error' => 'validation', 'message' => 'Invalid email or password format']);
+    }
+
+    $stmt = Db::pdo()->prepare(
+        'SELECT id, email, full_name, role, password_hash, is_active
+           FROM admin_users
+          WHERE LOWER(email) = ?
+          LIMIT 1'
+    );
+    $stmt->execute([$email]);
+    $admin = $stmt->fetch();
+    $okPassword = $admin && password_verify($password, $admin['password_hash']);
+
+    if (!$admin || !$okPassword || !(bool)$admin['is_active']) {
+        usleep(150000);
+        json_out(401, ['error' => 'auth', 'message' => 'Invalid email or password']);
+    }
+
+    $token = Jwt::issue([
+        'sub' => (int)$admin['id'],
+        'email' => $admin['email'],
+        'name' => $admin['full_name'],
+        'role' => $admin['role'],
+    ], $cfg['audiences']['admin']);
+
+    json_out(200, [
+        'token' => $token,
+        'user' => [
+            'id' => (int)$admin['id'],
+            'email' => $admin['email'],
+            'name' => $admin['full_name'],
+            'role' => $admin['role'],
+        ],
+        'expiresIn' => $cfg['jwt']['ttl'],
+    ]);
+}
+
+/* POST /api/admin/auth/change-password — authenticated EC admin only */
+if ($method === 'POST' && $path === '/api/admin/auth/change-password') {
+    $token = bearer_token();
+    if (!$token) {
+        json_out(401, ['error' => 'auth', 'message' => 'Admin login required']);
+    }
+
+    try {
+        $claims = Jwt::verify($token, $cfg['audiences']['admin']);
+    } catch (RuntimeException $e) {
+        json_out(401, ['error' => 'auth', 'message' => 'Invalid or expired admin session']);
+    }
+    if (($claims['role'] ?? '') !== 'admin' || (int)($claims['sub'] ?? 0) < 1) {
+        json_out(403, ['error' => 'forbidden', 'message' => 'EC admin permission required']);
+    }
+
+    $body = json_body();
+    $currentPassword = (string)($body['currentPassword'] ?? '');
+    $newPassword = (string)($body['newPassword'] ?? '');
+    if ($currentPassword === '' || $newPassword === '') {
+        json_out(422, ['error' => 'validation', 'message' => 'Current and new passwords are required']);
+    }
+    if (strlen($currentPassword) > 128 || strlen($newPassword) < 12 || strlen($newPassword) > 72) {
+        json_out(422, ['error' => 'validation', 'message' => 'New password must be 12-72 bytes']);
+    }
+    if (hash_equals($currentPassword, $newPassword)) {
+        json_out(422, ['error' => 'validation', 'message' => 'New password must differ from the current password']);
+    }
+
+    $stmt = Db::pdo()->prepare(
+        'SELECT password_hash, is_active
+           FROM admin_users
+          WHERE id = ?
+          LIMIT 1'
+    );
+    $stmt->execute([(int)$claims['sub']]);
+    $admin = $stmt->fetch();
+    if (!$admin || !(bool)$admin['is_active']) {
+        json_out(401, ['error' => 'auth', 'message' => 'Admin account is unavailable']);
+    }
+    if (!password_verify($currentPassword, $admin['password_hash'])) {
+        usleep(150000);
+        json_out(422, ['error' => 'auth', 'message' => 'Current password is incorrect']);
+    }
+
+    $passwordHash = password_hash($newPassword, PASSWORD_DEFAULT);
+    if ($passwordHash === false) {
+        json_out(500, ['error' => 'server', 'message' => 'Could not update password']);
+    }
+    $update = Db::pdo()->prepare(
+        'UPDATE admin_users
+            SET password_hash = ?
+          WHERE id = ? AND is_active = 1 AND password_hash = ?'
+    );
+    $update->execute([$passwordHash, (int)$claims['sub'], $admin['password_hash']]);
+    if ($update->rowCount() !== 1) {
+        json_out(401, ['error' => 'auth', 'message' => 'Admin account is unavailable']);
+    }
+
+    json_out(200, ['message' => 'Password changed successfully']);
+}
+
+/* EC admin-managed social links */
+if ($path === '/api/admin/social-links' && $method === 'GET') {
+    require_ec_admin_claims($cfg);
+    $links = Db::pdo()->query(
+        'SELECT id, label, icon, url, sort_order
+           FROM ecommerce_social_links
+          ORDER BY sort_order, id'
+    )->fetchAll();
+    json_out(200, ['links' => array_map('social_link_response', $links)]);
+}
+
+if ($path === '/api/admin/social-links' && $method === 'POST') {
+    require_ec_admin_claims($cfg);
+    $link = validated_social_link_input(json_body());
+    $stmt = Db::pdo()->prepare(
+        'INSERT INTO ecommerce_social_links (label, icon, url, sort_order)
+         VALUES (?, ?, ?, ?)'
+    );
+    $stmt->execute([$link['label'], $link['icon'], $link['url'], $link['sortOrder']]);
+    $link['id'] = (int)Db::pdo()->lastInsertId();
+    json_out(201, ['link' => $link]);
+}
+
+if (
+    $method === 'DELETE' &&
+    preg_match('#^/api/admin/social-links/([1-9][0-9]*)$#', $path, $socialMatch)
+) {
+    require_ec_admin_claims($cfg);
+    $stmt = Db::pdo()->prepare('DELETE FROM ecommerce_social_links WHERE id = ?');
+    $stmt->execute([(int)$socialMatch[1]]);
+    if ($stmt->rowCount() !== 1) {
+        json_out(404, ['error' => 'not_found', 'message' => 'Social link not found']);
+    }
+    json_out(200, ['message' => 'Social link deleted']);
+}
+
+if (
+    $path === '/api/admin/customer-care-settings' &&
+    in_array($method, ['GET', 'PUT'], true)
+) {
+    $claims = require_ec_admin_claims($cfg);
+    $pdo = Db::pdo();
+
+    if ($method === 'PUT') {
+        $body = json_body();
+        $certificateUrl = trim((string)($body['halalCertificateUrl'] ?? ''));
+        $contactPhone = trim((string)($body['contactPhone'] ?? ''));
+        $whatsappUrl = trim((string)($body['whatsappUrl'] ?? ''));
+
+        if (
+            strlen($certificateUrl) > 2048 ||
+            ($certificateUrl !== '' && !filter_var($certificateUrl, FILTER_VALIDATE_URL))
+        ) {
+            json_out(422, ['error' => 'validation', 'message' => 'Enter a valid public certificate URL']);
+        }
+        $certificateParts = $certificateUrl === '' ? [] : parse_url($certificateUrl);
+        if (
+            $certificateUrl !== '' &&
+            (!is_array($certificateParts) ||
+             strtolower((string)($certificateParts['scheme'] ?? '')) !== 'https' ||
+             empty($certificateParts['host']) ||
+             isset($certificateParts['user']) ||
+             isset($certificateParts['pass']))
+        ) {
+            json_out(422, ['error' => 'validation', 'message' => 'Certificate URL must use HTTPS']);
+        }
+        if (
+            strlen($contactPhone) > 32 ||
+            ($contactPhone !== '' &&
+             (!preg_match('/^[+0-9().\-\s]+$/D', $contactPhone) || !preg_match('/[0-9]/', $contactPhone)))
+        ) {
+            json_out(422, ['error' => 'validation', 'message' => 'Enter a valid contact phone number']);
+        }
+        if (
+            strlen($whatsappUrl) > 2048 ||
+            ($whatsappUrl !== '' && !filter_var($whatsappUrl, FILTER_VALIDATE_URL))
+        ) {
+            json_out(422, ['error' => 'validation', 'message' => 'Enter a valid WhatsApp URL']);
+        }
+        $whatsappParts = $whatsappUrl === '' ? [] : parse_url($whatsappUrl);
+        if (
+            $whatsappUrl !== '' &&
+            (!is_array($whatsappParts) ||
+             strtolower((string)($whatsappParts['scheme'] ?? '')) !== 'https' ||
+             empty($whatsappParts['host']) ||
+             isset($whatsappParts['user']) ||
+             isset($whatsappParts['pass']))
+        ) {
+            json_out(422, ['error' => 'validation', 'message' => 'WhatsApp URL must use HTTPS']);
+        }
+
+        $now = new DateTimeImmutable('now', new DateTimeZone('Asia/Tokyo'));
+        $update = $pdo->prepare(
+            'UPDATE ecommerce_customer_care_settings
+                SET halal_certificate_url = ?, contact_phone = ?, whatsapp_url = ?, updated_by = ?, updated_at = ?
+              WHERE id = 1'
+        );
+        $update->execute([
+            $certificateUrl,
+            $contactPhone,
+            $whatsappUrl,
+            (int)$claims['sub'],
+            $now->format('Y-m-d H:i:s'),
+        ]);
+    }
+
+    $settings = $pdo->query(
+        'SELECT halal_certificate_url, contact_phone, whatsapp_url, updated_at
+           FROM ecommerce_customer_care_settings
+          WHERE id = 1'
+    )->fetch();
+    if (!$settings) {
+        app_log('ecommerce-settings', ['error' => 'customer_care_settings_missing']);
+        json_out(500, ['error' => 'server', 'message' => 'Customer Care settings are not configured']);
+    }
+    json_out(200, ['settings' => [
+        'halalCertificateUrl' => $settings['halal_certificate_url'],
+        'contactPhone' => $settings['contact_phone'],
+        'whatsappUrl' => $settings['whatsapp_url'],
+        'updatedAt' => $settings['updated_at'],
+    ]]);
+}
+
+if ($method === 'GET' && $path === '/api/admin/customers') {
+    require_ec_admin_claims($cfg);
+
+    $pageInput = $_GET['page'] ?? '1';
+    $searchInput = $_GET['search'] ?? '';
+    if (
+        (!is_string($pageInput) && !is_int($pageInput)) ||
+        (!is_string($searchInput) && !is_int($searchInput))
+    ) {
+        json_out(422, ['error' => 'validation', 'message' => 'Invalid customer-list filters']);
+    }
+    $page = filter_var($pageInput, FILTER_VALIDATE_INT);
+    $search = trim((string)$searchInput);
+    $searchLength = preg_match_all('/./us', $search);
+    if ($page === false || $page < 1 || $page > 1000000) {
+        json_out(422, ['error' => 'validation', 'message' => 'Page must be a positive integer']);
+    }
+    if ($searchLength === false || $searchLength > 120) {
+        json_out(422, ['error' => 'validation', 'message' => 'Search text must be 120 characters or fewer']);
+    }
+
+    $pdo = Db::pdo();
+    $where = $search === '' ? '' : ' WHERE full_name LIKE ? OR email LIKE ?';
+    $count = $pdo->prepare('SELECT COUNT(*) FROM ecommerce_customers' . $where);
+    if ($search === '') {
+        $count->execute();
+    } else {
+        $pattern = '%' . $search . '%';
+        $count->execute([$pattern, $pattern]);
+    }
+    $total = (int)$count->fetchColumn();
+    $pageSize = 25;
+    $totalPages = max(1, (int)ceil($total / $pageSize));
+    $page = min($page, $totalPages);
+    $offset = ($page - 1) * $pageSize;
+
+    $stmt = $pdo->prepare(
+        'SELECT id, full_name, email, is_active, created_at
+           FROM ecommerce_customers' . $where . '
+          ORDER BY created_at DESC, id DESC
+          LIMIT ? OFFSET ?'
+    );
+    if ($search === '') {
+        $stmt->bindValue(1, $pageSize, PDO::PARAM_INT);
+        $stmt->bindValue(2, $offset, PDO::PARAM_INT);
+    } else {
+        $pattern = '%' . $search . '%';
+        $stmt->bindValue(1, $pattern, PDO::PARAM_STR);
+        $stmt->bindValue(2, $pattern, PDO::PARAM_STR);
+        $stmt->bindValue(3, $pageSize, PDO::PARAM_INT);
+        $stmt->bindValue(4, $offset, PDO::PARAM_INT);
+    }
+    $stmt->execute();
+    $customers = array_map(
+        static fn(array $customer): array => [
+            'id' => (int)$customer['id'],
+            'name' => $customer['full_name'],
+            'email' => $customer['email'],
+            'isActive' => (bool)$customer['is_active'],
+            'createdAt' => $customer['created_at'],
+        ],
+        $stmt->fetchAll()
+    );
+    json_out(200, [
+        'customers' => $customers,
+        'page' => $page,
+        'pageSize' => $pageSize,
+        'total' => $total,
+        'totalPages' => $totalPages,
+    ]);
+}
+
+if (
+    $path === '/api/admin/delivery-settings' &&
+    in_array($method, ['GET', 'PUT'], true)
+) {
+    $claims = require_ec_admin_claims($cfg);
+    $pdo = Db::pdo();
+
+    if ($method === 'GET') {
+        $settings = $pdo->query(
+            'SELECT delivery_fee, free_delivery_threshold, updated_at
+               FROM ecommerce_delivery_settings
+              WHERE id = 1'
+        )->fetch();
+        if (!$settings) {
+            app_log('ecommerce-settings', ['error' => 'delivery_settings_missing']);
+            json_out(500, ['error' => 'server', 'message' => 'Delivery pricing is not configured']);
+        }
+        json_out(200, ['settings' => [
+            'deliveryFee' => (int)$settings['delivery_fee'],
+            'freeDeliveryThreshold' => (int)$settings['free_delivery_threshold'],
+            'updatedAt' => $settings['updated_at'],
+        ]]);
+    }
+
+    $body = json_body();
+    $deliveryFee = filter_var($body['deliveryFee'] ?? null, FILTER_VALIDATE_INT);
+    $freeDeliveryThreshold = filter_var($body['freeDeliveryThreshold'] ?? null, FILTER_VALIDATE_INT);
+    if (
+        $deliveryFee === false || $deliveryFee < 0 || $deliveryFee > 1000000 ||
+        $freeDeliveryThreshold === false || $freeDeliveryThreshold < 0 || $freeDeliveryThreshold > 1000000
+    ) {
+        json_out(422, [
+            'error' => 'validation',
+            'message' => 'Delivery fee and free-delivery threshold must be whole yen amounts between 0 and 1,000,000',
+        ]);
+    }
+
+    $now = new DateTimeImmutable('now', new DateTimeZone('Asia/Tokyo'));
+    $stmt = $pdo->prepare(
+        'UPDATE ecommerce_delivery_settings
+            SET delivery_fee = ?, free_delivery_threshold = ?, updated_by = ?, updated_at = ?
+          WHERE id = 1'
+    );
+    $stmt->execute([
+        $deliveryFee,
+        $freeDeliveryThreshold,
+        (int)$claims['sub'],
+        $now->format('Y-m-d H:i:s'),
+    ]);
+    $settings = $pdo->query(
+        'SELECT delivery_fee, free_delivery_threshold, updated_at
+           FROM ecommerce_delivery_settings
+          WHERE id = 1'
+    )->fetch();
+    if (!$settings) {
+        app_log('ecommerce-settings', ['error' => 'delivery_settings_missing_on_update']);
+        json_out(500, ['error' => 'server', 'message' => 'Delivery pricing could not be saved']);
+    }
+    json_out(200, ['settings' => [
+        'deliveryFee' => (int)$settings['delivery_fee'],
+        'freeDeliveryThreshold' => (int)$settings['free_delivery_threshold'],
+        'updatedAt' => $settings['updated_at'],
+    ]]);
+}
+
+if ($method === 'GET' && $path === '/api/admin/orders/stats') {
+    require_ec_admin_claims($cfg);
+    $today = new DateTimeImmutable('today', new DateTimeZone('Asia/Tokyo'));
+    $start = $today->format('Y-m-d H:i:s');
+    $end = $today->modify('+1 day')->format('Y-m-d H:i:s');
+    $pdo = Db::pdo();
+
+    $countStmt = $pdo->prepare('SELECT COUNT(*) FROM ecommerce_orders WHERE created_at >= ? AND created_at < ?');
+    $countStmt->execute([$start, $end]);
+    $todayOrders = (int)$countStmt->fetchColumn();
+
+    $deliveryStmt = $pdo->prepare('SELECT COUNT(*) FROM ecommerce_orders WHERE delivered_at >= ? AND delivered_at < ?');
+    $deliveryStmt->execute([$start, $end]);
+    $todayDeliveries = (int)$deliveryStmt->fetchColumn();
+
+    $received = [
+        'cod' => ['amount' => 0, 'count' => 0],
+        'paypay' => ['amount' => 0, 'count' => 0],
+    ];
+    $receivedStmt = $pdo->prepare(
+        'SELECT payment_method, COUNT(*) AS order_count, COALESCE(SUM(total), 0) AS amount
+           FROM ecommerce_orders
+          WHERE payment_status = "received"
+            AND payment_received_at >= ? AND payment_received_at < ?
+          GROUP BY payment_method'
+    );
+    $receivedStmt->execute([$start, $end]);
+    foreach ($receivedStmt->fetchAll() as $row) {
+        $methodKey = $row['payment_method'];
+        if (isset($received[$methodKey])) {
+            $received[$methodKey] = [
+                'amount' => (int)$row['amount'],
+                'count' => (int)$row['order_count'],
+            ];
+        }
+    }
+
+    $statusCounts = ['all' => 0, 'pending' => 0, 'delivery' => 0, 'rejected' => 0];
+    foreach ($pdo->query('SELECT status, COUNT(*) AS order_count FROM ecommerce_orders GROUP BY status')->fetchAll() as $row) {
+        $count = (int)$row['order_count'];
+        $statusCounts['all'] += $count;
+        if (in_array($row['status'], ['pending', 'confirmed', 'out_for_delivery'], true)) {
+            $statusCounts['pending'] += $count;
+        } elseif ($row['status'] === 'delivered') {
+            $statusCounts['delivery'] += $count;
+        } elseif ($row['status'] === 'rejected') {
+            $statusCounts['rejected'] += $count;
+        }
+    }
+
+    json_out(200, [
+        'todayOrders' => $todayOrders,
+        'todayDeliveries' => $todayDeliveries,
+        'todayReceived' => $received,
+        'statusCounts' => $statusCounts,
+    ]);
+}
+
+if ($method === 'GET' && $path === '/api/admin/orders') {
+    require_ec_admin_claims($cfg);
+    $view = trim((string)($_GET['view'] ?? 'all'));
+    $where = match ($view) {
+        'all' => '1 = 1',
+        'pending' => 'o.status IN ("pending", "confirmed", "out_for_delivery")',
+        'delivery' => 'o.status = "delivered"',
+        'rejected' => 'o.status = "rejected"',
+        default => null,
+    };
+    if ($where === null) {
+        json_out(422, ['error' => 'validation', 'message' => 'Invalid order list view']);
+    }
+
+    $fromDate = trim((string)($_GET['from'] ?? ''));
+    $toDate = trim((string)($_GET['to'] ?? ''));
+    if (($fromDate === '') !== ($toDate === '')) {
+        json_out(422, ['error' => 'validation', 'message' => 'Both start and end dates are required']);
+    }
+
+    $dateCondition = '';
+    $dateParams = [];
+    if ($fromDate !== '') {
+        $timezone = new DateTimeZone('Asia/Tokyo');
+        $from = DateTimeImmutable::createFromFormat('!Y-m-d', $fromDate, $timezone);
+        $to = DateTimeImmutable::createFromFormat('!Y-m-d', $toDate, $timezone);
+        $fromErrors = DateTimeImmutable::getLastErrors();
+        $validFrom = $from !== false &&
+            ($fromErrors === false || ($fromErrors['warning_count'] === 0 && $fromErrors['error_count'] === 0)) &&
+            $from->format('Y-m-d') === $fromDate;
+        $toErrors = DateTimeImmutable::getLastErrors();
+        $validTo = $to !== false &&
+            ($toErrors === false || ($toErrors['warning_count'] === 0 && $toErrors['error_count'] === 0)) &&
+            $to->format('Y-m-d') === $toDate;
+        if (!$validFrom || !$validTo || $fromDate > $toDate) {
+            json_out(422, ['error' => 'validation', 'message' => 'Choose a valid inclusive date range']);
+        }
+        $dateColumn = $view === 'delivery' ? 'o.delivered_at' : 'o.created_at';
+        $dateCondition = " AND $dateColumn >= ? AND $dateColumn < ?";
+        $dateParams = [
+            $from->format('Y-m-d H:i:s'),
+            $to->modify('+1 day')->format('Y-m-d H:i:s'),
+        ];
+    }
+    $sortColumn = $view === 'delivery' ? 'o.delivered_at' : 'o.created_at';
+
+    $stmt = Db::pdo()->prepare(
+        'SELECT o.id, o.order_no, o.customer_name, o.email, o.phone, o.postal_code, o.address,
+                o.payment_method, o.payment_status, o.status, o.subtotal, o.delivery_fee, o.total,
+                o.rejection_reason, o.created_at, o.delivered_at, o.payment_received_at,
+                (SELECT COALESCE(SUM(oi.qty), 0) FROM ecommerce_order_items oi WHERE oi.order_id = o.id) AS item_count
+           FROM ecommerce_orders o
+          WHERE ' . $where . $dateCondition . '
+           ORDER BY ' . $sortColumn . ' DESC, o.id DESC
+          LIMIT 100'
+    );
+    $stmt->execute($dateParams);
+    $orders = $stmt->fetchAll();
+    if ($orders) {
+        $orderIds = array_map(static fn(array $order): int => (int)$order['id'], $orders);
+        $placeholders = implode(',', array_fill(0, count($orderIds), '?'));
+        $itemStmt = Db::pdo()->prepare(
+            "SELECT order_id, product_name, qty, unit_price, line_total
+               FROM ecommerce_order_items
+              WHERE order_id IN ($placeholders)
+              ORDER BY id"
+        );
+        $itemStmt->execute($orderIds);
+        $itemsByOrder = [];
+        foreach ($itemStmt->fetchAll() as $item) {
+            $itemsByOrder[(int)$item['order_id']][] = [
+                'name' => $item['product_name'],
+                'qty' => (int)$item['qty'],
+                'unitPrice' => (int)$item['unit_price'],
+                'lineTotal' => (int)$item['line_total'],
+            ];
+        }
+        foreach ($orders as &$order) {
+            $orderId = (int)$order['id'];
+            $order = [
+                'id' => $orderId,
+                'orderNo' => $order['order_no'],
+                'customerName' => $order['customer_name'],
+                'email' => $order['email'],
+                'phone' => $order['phone'],
+                'postalCode' => $order['postal_code'],
+                'address' => $order['address'],
+                'paymentMethod' => $order['payment_method'],
+                'paymentStatus' => $order['payment_status'],
+                'status' => $order['status'],
+                'subtotal' => (int)$order['subtotal'],
+                'deliveryFee' => (int)$order['delivery_fee'],
+                'total' => (int)$order['total'],
+                'rejectionReason' => $order['rejection_reason'],
+                'createdAt' => $order['created_at'],
+                'deliveredAt' => $order['delivered_at'],
+                'paymentReceivedAt' => $order['payment_received_at'],
+                'itemCount' => (int)$order['item_count'],
+                'items' => $itemsByOrder[$orderId] ?? [],
+            ];
+        }
+        unset($order);
+    }
+    json_out(200, ['orders' => $orders]);
+}
+
+if (
+    $method === 'POST' &&
+    preg_match('#^/api/admin/orders/([1-9][0-9]*)/status$#', $path, $orderStatusMatch)
+) {
+    $claims = require_ec_admin_claims($cfg);
+    $body = json_body();
+    $nextStatus = trim((string)($body['status'] ?? ''));
+    $reason = trim((string)($body['reason'] ?? ''));
+    if (!in_array($nextStatus, ['confirmed', 'out_for_delivery', 'delivered', 'rejected', 'cancelled'], true)) {
+        json_out(422, ['error' => 'validation', 'message' => 'Invalid order status']);
+    }
+    if (
+        in_array($nextStatus, ['rejected', 'cancelled'], true) &&
+        (preg_match_all('/./us', $reason) < 1 || preg_match_all('/./us', $reason) > 500)
+    ) {
+        json_out(422, ['error' => 'validation', 'message' => 'A reason of 1-500 characters is required']);
+    }
+
+    $pdo = Db::pdo();
+    $pdo->beginTransaction();
+    try {
+        $orderStmt = $pdo->prepare(
+            'SELECT status, payment_status, stock_deducted
+               FROM ecommerce_orders WHERE id = ? FOR UPDATE'
+        );
+        $orderStmt->execute([(int)$orderStatusMatch[1]]);
+        $order = $orderStmt->fetch();
+        if (!$order) {
+            $pdo->rollBack();
+            json_out(404, ['error' => 'not_found', 'message' => 'Order not found']);
+        }
+        $transitions = [
+            'pending' => ['confirmed', 'rejected', 'cancelled'],
+            'confirmed' => ['out_for_delivery', 'rejected', 'cancelled'],
+            'out_for_delivery' => ['delivered', 'rejected'],
+        ];
+        if (!in_array($nextStatus, $transitions[$order['status']] ?? [], true)) {
+            $pdo->rollBack();
+            json_out(409, ['error' => 'conflict', 'message' => 'This order cannot move to that status']);
+        }
+        if (in_array($nextStatus, ['rejected', 'cancelled'], true) && $order['payment_status'] === 'received') {
+            $pdo->rollBack();
+            json_out(409, ['error' => 'conflict', 'message' => 'Received payments must be refunded before rejecting or cancelling this order']);
+        }
+        $stockDeducted = (int)$order['stock_deducted'];
+        if ($stockDeducted === 1 && in_array($nextStatus, ['rejected', 'cancelled'], true)) {
+            $itemsStmt = $pdo->prepare(
+                'SELECT product_id, qty
+                   FROM ecommerce_order_items
+                  WHERE order_id = ?
+                  ORDER BY product_id
+                  FOR UPDATE'
+            );
+            $itemsStmt->execute([(int)$orderStatusMatch[1]]);
+            $restoreStock = $pdo->prepare('UPDATE products SET stock = stock + ? WHERE id = ?');
+            foreach ($itemsStmt->fetchAll() as $item) {
+                $restoreStock->execute([(int)$item['qty'], (int)$item['product_id']]);
+                if ($restoreStock->rowCount() !== 1) {
+                    throw new RuntimeException('Reserved product stock could not be restored');
+                }
+            }
+            $stockDeducted = 0;
+        }
+        $now = new DateTimeImmutable('now', new DateTimeZone('Asia/Tokyo'));
+        $timestamp = $now->format('Y-m-d H:i:s');
+        $update = $pdo->prepare(
+            'UPDATE ecommerce_orders
+                SET status = ?, rejection_reason = ?, delivered_at = ?, stock_deducted = ?,
+                    updated_at = ?, updated_by = ?
+              WHERE id = ?'
+        );
+        $update->execute([
+            $nextStatus,
+            in_array($nextStatus, ['rejected', 'cancelled'], true) ? $reason : null,
+            $nextStatus === 'delivered' ? $timestamp : null,
+            $stockDeducted,
+            $timestamp,
+            (int)$claims['sub'],
+            (int)$orderStatusMatch[1],
+        ]);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log('ecommerce-orders', ['action' => 'status_update', 'error' => $error->getMessage()]);
+        json_out(500, ['error' => 'server', 'message' => 'Could not update order status']);
+    }
+    json_out(200, ['message' => 'Order status updated', 'status' => $nextStatus]);
+}
+
+if (
+    $method === 'POST' &&
+    preg_match('#^/api/admin/orders/([1-9][0-9]*)/payment$#', $path, $orderPaymentMatch)
+) {
+    $claims = require_ec_admin_claims($cfg);
+    $body = json_body();
+    if (($body['status'] ?? '') !== 'received') {
+        json_out(422, ['error' => 'validation', 'message' => 'Payment status must be received']);
+    }
+
+    $pdo = Db::pdo();
+    $pdo->beginTransaction();
+    try {
+        $orderStmt = $pdo->prepare(
+            'SELECT status, payment_method, payment_status
+               FROM ecommerce_orders
+              WHERE id = ? FOR UPDATE'
+        );
+        $orderStmt->execute([(int)$orderPaymentMatch[1]]);
+        $order = $orderStmt->fetch();
+        if (!$order) {
+            $pdo->rollBack();
+            json_out(404, ['error' => 'not_found', 'message' => 'Order not found']);
+        }
+        if ($order['status'] === 'rejected') {
+            $pdo->rollBack();
+            json_out(409, ['error' => 'conflict', 'message' => 'Rejected orders cannot be marked received']);
+        }
+        if ($order['payment_method'] === 'cod' && $order['status'] !== 'delivered') {
+            $pdo->rollBack();
+            json_out(409, ['error' => 'conflict', 'message' => 'Cash on Delivery can be received only after delivery']);
+        }
+        if ($order['payment_status'] === 'received') {
+            $pdo->commit();
+            json_out(200, ['message' => 'Payment was already recorded', 'paymentStatus' => 'received']);
+        }
+        $now = new DateTimeImmutable('now', new DateTimeZone('Asia/Tokyo'));
+        $timestamp = $now->format('Y-m-d H:i:s');
+        $update = $pdo->prepare(
+            'UPDATE ecommerce_orders
+                SET payment_status = "received", payment_received_at = ?, payment_received_by = ?,
+                    updated_at = ?, updated_by = ?
+              WHERE id = ?'
+        );
+        $update->execute([
+            $timestamp,
+            (int)$claims['sub'],
+            $timestamp,
+            (int)$claims['sub'],
+            (int)$orderPaymentMatch[1],
+        ]);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log('ecommerce-orders', ['action' => 'payment_update', 'error' => $error->getMessage()]);
+        json_out(500, ['error' => 'server', 'message' => 'Could not update payment status']);
+    }
+    json_out(200, ['message' => 'Payment marked received', 'paymentStatus' => 'received']);
 }
 
 /* GET /api/pos/auth/me — verify a POS token */
@@ -313,16 +1015,21 @@ function require_pos_branch_claims(array $cfg): array
 }
 
 /* Branch management (admin role). Existing branch users remain branch-scoped;
- * this endpoint lets an admin create at most 3 branches. */
+ * admins can create up to 3 branches and choose the online-fulfillment branch. */
 if ($method === 'GET' && $path === '/api/pos/admin/branches') {
     $claims = require_pos_branch_claims($cfg);
     if (($claims['role'] ?? '') !== 'admin') {
         json_out(403, ['error' => 'forbidden', 'message' => 'Admin permission required']);
     }
     $rows = Db::pdo()->query(
-        'SELECT id, branch_code, name, address, phone, is_active, created_at
+        'SELECT id, branch_code, name, address, phone, is_active, is_main, created_at
            FROM branches ORDER BY id'
     )->fetchAll();
+    foreach ($rows as &$row) {
+        $row['is_active'] = (int)$row['is_active'];
+        $row['is_main'] = (int)$row['is_main'];
+    }
+    unset($row);
     json_out(200, ['branches' => $rows, 'count' => count($rows), 'max' => 3]);
 }
 
@@ -341,15 +1048,13 @@ if (($method === 'POST' && $path === '/api/pos/admin/branches')
             json_out(403, ['error' => 'forbidden', 'message' => 'Admin permission required']);
         }
         $id = (int)$m[1];
-        $st = Db::pdo()->prepare('SELECT id FROM branches WHERE id = ?');
-        $st->execute([$id]);
-        if (!$st->fetch()) {
-            json_out(404, ['error' => 'not_found', 'message' => 'Branch not found']);
-        }
-
         $b = json_body();
         $fields = [];
         $params = [];
+        if (array_key_exists('isMain', $b) && !is_bool($b['isMain'])) {
+            json_out(422, ['error' => 'validation', 'message' => 'Main branch selection must be true or false']);
+        }
+        $makeMain = ($b['isMain'] ?? false) === true;
         if (array_key_exists('branchCode', $b)) {
             $code = strtoupper(trim((string)$b['branchCode']));
             if (!preg_match('/^[A-Z0-9_-]{2,32}$/', $code)) {
@@ -393,18 +1098,59 @@ if (($method === 'POST' && $path === '/api/pos/admin/branches')
             $params[] = !empty($b['isActive']) ? 1 : 0;
         }
         if (!$fields) {
-            json_out(422, ['error' => 'validation', 'message' => 'Nothing to update']);
+            if (!$makeMain) {
+                json_out(422, ['error' => 'validation', 'message' => 'Nothing to update']);
+            }
         }
-        $params[] = $id;
+        if ($makeMain) {
+            $fields[] = 'is_main = 1';
+        }
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
         try {
-            $st = Db::pdo()->prepare(
+            $branchRows = $pdo->query(
+                'SELECT id, is_main, is_active FROM branches ORDER BY id FOR UPDATE'
+            )->fetchAll();
+            $branch = null;
+            foreach ($branchRows as $row) {
+                if ((int)$row['id'] === $id) {
+                    $branch = $row;
+                    break;
+                }
+            }
+            if (!$branch) {
+                $pdo->rollBack();
+                json_out(404, ['error' => 'not_found', 'message' => 'Branch not found']);
+            }
+            $willBeActive = array_key_exists('isActive', $b)
+                ? !empty($b['isActive'])
+                : !empty($branch['is_active']);
+            if ($makeMain && !$willBeActive) {
+                $pdo->rollBack();
+                json_out(422, ['error' => 'validation', 'message' => 'An inactive branch cannot be the main branch']);
+            }
+            if (!empty($branch['is_main']) && !$willBeActive && !$makeMain) {
+                $pdo->rollBack();
+                json_out(422, ['error' => 'validation', 'message' => 'Select another main branch before deactivating this one']);
+            }
+            if ($makeMain) {
+                $clearMain = $pdo->prepare('UPDATE branches SET is_main = 0 WHERE is_main = 1 AND id <> ?');
+                $clearMain->execute([$id]);
+            }
+            $params[] = $id;
+            $st = $pdo->prepare(
                 'UPDATE branches SET ' . implode(', ', $fields) . ' WHERE id = ?'
             );
             $st->execute($params);
-            $row = Db::pdo()->query('SELECT * FROM branches WHERE id = ' . $id)->fetch();
+            $pdo->commit();
+            $row = $pdo->query('SELECT * FROM branches WHERE id = ' . $id)->fetch();
             json_out(200, ['branch' => $row]);
         } catch (PDOException $e) {
-            json_out(409, ['error' => 'conflict', 'message' => 'Branch code already exists']);
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $message = str_contains($e->getMessage(), 'uq_branches_single_main')
+                ? 'Main branch selection conflicted; refresh and try again'
+                : 'Branch code already exists';
+            json_out(409, ['error' => 'conflict', 'message' => $message]);
         }
     }
     $b = json_body();
@@ -415,6 +1161,10 @@ if (($method === 'POST' && $path === '/api/pos/admin/branches')
     $adminCode = strtoupper(trim((string)($b['adminStaffCode'] ?? '')));
     $adminName = trim((string)($b['adminName'] ?? ''));
     $adminPassword = (string)($b['adminPassword'] ?? '');
+    if (isset($b['isMain']) && !is_bool($b['isMain'])) {
+        json_out(422, ['error' => 'validation', 'message' => 'Main branch selection must be true or false']);
+    }
+    $requestedMain = ($b['isMain'] ?? false) === true;
     if (!preg_match('/^[A-Z0-9_-]{2,32}$/', $code)) {
         json_out(422, ['error' => 'validation', 'message' => 'Branch code must be 2-32 letters/numbers']);
     }
@@ -440,11 +1190,25 @@ if (($method === 'POST' && $path === '/api/pos/admin/branches')
     $pdo = Db::pdo();
     $pdo->beginTransaction();
     try {
+        $existingBranches = $pdo->query(
+            'SELECT id, is_main FROM branches ORDER BY id FOR UPDATE'
+        )->fetchAll();
+        $hasMain = false;
+        foreach ($existingBranches as $branch) {
+            if (!empty($branch['is_main'])) {
+                $hasMain = true;
+                break;
+            }
+        }
+        $makeMain = $requestedMain || !$hasMain;
+        if ($makeMain) {
+            $pdo->exec('UPDATE branches SET is_main = 0 WHERE is_main = 1');
+        }
         $st = $pdo->prepare(
-            'INSERT INTO branches (branch_code, name, address, phone)
-             VALUES (?, ?, ?, ?)'
+            'INSERT INTO branches (branch_code, name, address, phone, is_main)
+             VALUES (?, ?, ?, ?, ?)'
         );
-        $st->execute([$code, $name, $address ?: null, $phone ?: null]);
+        $st->execute([$code, $name, $address ?: null, $phone ?: null, $makeMain ? 1 : 0]);
         $id = (int)$pdo->lastInsertId();
         $category = $pdo->prepare(
             'INSERT INTO product_categories (branch_id,slug,name)

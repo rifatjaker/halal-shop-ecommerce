@@ -1,0 +1,8 @@
+-- Store public website newsletter signups.
+CREATE TABLE IF NOT EXISTS ecommerce_newsletter_subscribers (
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email         VARCHAR(254) NOT NULL UNIQUE,
+  is_active     TINYINT(1) NOT NULL DEFAULT 1,
+  subscribed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;

@@ -30,8 +30,9 @@ return [
         'algo'   => 'HS256',
     ],
     'audiences' => [
-        'pos'   => 'pos',
-        'admin' => 'admin',
+        'pos'      => 'pos',
+        'admin'    => 'admin',
+        'customer' => 'customer',
     ],
     // private storage — OUTSIDE public_html
     // uploads/<type>/ subfolders are created on demand (products, categories, …)

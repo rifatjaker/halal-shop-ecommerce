@@ -13,9 +13,14 @@ if ($folder !== '' && strpos($path, $folder) === 0) {
     $path = substr($path, strlen($folder));
     if ($path === '') $path = '/';
 }
+$_SERVER['NC_ROUTED_PATH'] = $path;
 
-// 1) API + media → PHP front controller
+// 1) Ecommerce API → its own controller; POS API + media → POS controller.
 if (preg_match('#^/(api|media)(/|$)#', $path)) {
+    if (preg_match('#^/api/(catalog|ecommerce)(/|$)#', $path)) {
+        require __DIR__ . '/ecommerce-api.php';
+        exit;
+    }
     require __DIR__ . '/index.php';
     exit;
 }

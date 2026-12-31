@@ -4,10 +4,16 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
+    "dev": "npm run dev:pos",
+    "dev:pos": "vite --config pos/vite.config.js",
+    "dev:website": "vite --config website/vite.config.js",
+    "build": "npm run build:pos",
+    "build:pos": "vite build --config pos/vite.config.js && node scripts/copy-deploy.mjs pos",
+    "build:website": "vite build --config website/vite.config.js && node scripts/copy-deploy.mjs website",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "npm run preview:pos",
+    "preview:pos": "vite preview --config pos/vite.config.js",
+    "preview:website": "vite preview --config website/vite.config.js"
   },
   "dependencies": {
     "jsbarcode": "^3.12.3",

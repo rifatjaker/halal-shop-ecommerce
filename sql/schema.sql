@@ -15,12 +15,16 @@ CREATE TABLE IF NOT EXISTS branches (
   address     VARCHAR(255) NULL,
   phone       VARCHAR(32) NULL,
   is_active   TINYINT(1) NOT NULL DEFAULT 1,
+  is_main     TINYINT(1) NOT NULL DEFAULT 0,
+  -- Unique non-NULL value guarantees at most one main branch.
+  main_branch_key TINYINT GENERATED ALWAYS AS (CASE WHEN is_main = 1 THEN 1 ELSE NULL END) STORED,
   created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_branches_single_main (main_branch_key)
 ) ENGINE=InnoDB;
 
-INSERT IGNORE INTO branches (id, branch_code, name)
-VALUES (1, 'BRANCH-1', 'Branch-1');
+INSERT IGNORE INTO branches (id, branch_code, name, is_main)
+VALUES (1, 'BRANCH-1', 'Branch-1', 1);
 
 DELIMITER //
 DROP TRIGGER IF EXISTS tr_branches_max_three_before_insert//
@@ -117,6 +121,81 @@ CREATE TABLE IF NOT EXISTS admin_users (
   created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
+-- Website footer social links (managed by EC admins)
+CREATE TABLE IF NOT EXISTS ecommerce_social_links (
+  id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  label      VARCHAR(80)  NOT NULL,
+  icon       VARCHAR(32)  NOT NULL,
+  url        VARCHAR(2048) NOT NULL,
+  sort_order SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_ecommerce_social_links_order (sort_order, id)
+) ENGINE=InnoDB;
+
+-- Global online delivery pricing; staff can update it from the EC Control Panel.
+CREATE TABLE IF NOT EXISTS ecommerce_delivery_settings (
+  id                       TINYINT UNSIGNED PRIMARY KEY,
+  delivery_fee             INT UNSIGNED NOT NULL,
+  free_delivery_threshold  INT UNSIGNED NOT NULL,
+  updated_by               INT UNSIGNED NULL,
+  updated_at               DATETIME NOT NULL,
+  CONSTRAINT fk_ecommerce_delivery_settings_admin
+    FOREIGN KEY (updated_by) REFERENCES admin_users(id)
+) ENGINE=InnoDB;
+
+INSERT IGNORE INTO ecommerce_delivery_settings
+  (id, delivery_fee, free_delivery_threshold, updated_by, updated_at)
+VALUES (1, 900, 10000, NULL, CURRENT_TIMESTAMP);
+
+-- Public customer-care links managed by EC admins.
+CREATE TABLE IF NOT EXISTS ecommerce_customer_care_settings (
+  id                    TINYINT UNSIGNED PRIMARY KEY,
+  halal_certificate_url VARCHAR(2048) NOT NULL DEFAULT '',
+  contact_phone         VARCHAR(32) NOT NULL DEFAULT '',
+  whatsapp_url          VARCHAR(2048) NOT NULL DEFAULT '',
+  updated_by            INT UNSIGNED NULL,
+  updated_at            DATETIME NOT NULL,
+  CONSTRAINT fk_ecommerce_customer_care_admin
+    FOREIGN KEY (updated_by) REFERENCES admin_users(id)
+) ENGINE=InnoDB;
+
+INSERT IGNORE INTO ecommerce_customer_care_settings
+  (id, halal_certificate_url, contact_phone, whatsapp_url, updated_by, updated_at)
+VALUES (1, '', '', '', NULL, CURRENT_TIMESTAMP);
+
+-- Website newsletter signups (email updates are sent outside this application)
+CREATE TABLE IF NOT EXISTS ecommerce_newsletter_subscribers (
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email         VARCHAR(254) NOT NULL UNIQUE,
+  is_active     TINYINT(1) NOT NULL DEFAULT 1,
+  subscribed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+-- Website customer accounts; passwords are stored as password_hash() hashes.
+CREATE TABLE IF NOT EXISTS ecommerce_customers (
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  full_name     VARCHAR(120) NOT NULL,
+  email         VARCHAR(254) NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  is_active     TINYINT(1) NOT NULL DEFAULT 1,
+  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ecommerce_customers_email (email)
+) ENGINE=InnoDB;
+
+-- Latest delivery details used to prefill checkout for signed-in customers.
+CREATE TABLE IF NOT EXISTS ecommerce_customer_profiles (
+  customer_id INT UNSIGNED PRIMARY KEY,
+  phone       VARCHAR(32) NOT NULL DEFAULT '',
+  postal_code VARCHAR(20) NOT NULL DEFAULT '',
+  address     VARCHAR(500) NOT NULL DEFAULT '',
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_ecommerce_customer_profiles_customer
+    FOREIGN KEY (customer_id) REFERENCES ecommerce_customers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 -- Products shared by BOTH the EC storefront and the in-store POS
 -- (the ecommerce mock product table migrates here in the next step)
 CREATE TABLE IF NOT EXISTS products (
@@ -165,6 +244,55 @@ CREATE TABLE IF NOT EXISTS product_barcodes (
     FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
   CONSTRAINT fk_product_barcodes_branch
     FOREIGN KEY (branch_id) REFERENCES branches(id)
+) ENGINE=InnoDB;
+
+-- Website checkout orders; new online orders deduct stock from the main branch.
+CREATE TABLE IF NOT EXISTS ecommerce_orders (
+  id                   BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_no             VARCHAR(32) NOT NULL UNIQUE,
+  customer_name        VARCHAR(120) NOT NULL,
+  email                VARCHAR(190) NOT NULL,
+  phone                VARCHAR(32) NOT NULL,
+  postal_code          VARCHAR(20) NOT NULL,
+  address              VARCHAR(500) NOT NULL,
+  payment_method       ENUM('cod','paypay') NOT NULL,
+  payment_status       ENUM('pending','received') NOT NULL DEFAULT 'pending',
+  status               ENUM('pending','confirmed','out_for_delivery','delivered','rejected','cancelled') NOT NULL DEFAULT 'pending',
+  stock_deducted       TINYINT(1) NOT NULL DEFAULT 0,
+  subtotal             INT UNSIGNED NOT NULL,
+  delivery_fee         INT UNSIGNED NOT NULL,
+  total                INT UNSIGNED NOT NULL,
+  rejection_reason     VARCHAR(500) NULL,
+  delivered_at         DATETIME NULL,
+  payment_received_at  DATETIME NULL,
+  payment_received_by  INT UNSIGNED NULL,
+  updated_by           INT UNSIGNED NULL,
+  created_at           DATETIME NOT NULL,
+  updated_at           DATETIME NOT NULL,
+  KEY idx_ecommerce_orders_created (created_at),
+  KEY idx_ecommerce_orders_status_created (status, created_at),
+  KEY idx_ecommerce_orders_delivered (delivered_at),
+  KEY idx_ecommerce_orders_payment_received (payment_status, payment_method, payment_received_at),
+  CONSTRAINT fk_ecommerce_orders_payment_admin
+    FOREIGN KEY (payment_received_by) REFERENCES admin_users(id),
+  CONSTRAINT fk_ecommerce_orders_updated_admin
+    FOREIGN KEY (updated_by) REFERENCES admin_users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS ecommerce_order_items (
+  id            BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  order_id      BIGINT UNSIGNED NOT NULL,
+  product_id    INT UNSIGNED NOT NULL,
+  product_name  VARCHAR(160) NOT NULL,
+  qty           SMALLINT UNSIGNED NOT NULL,
+  unit_price    INT UNSIGNED NOT NULL,
+  line_total    INT UNSIGNED NOT NULL,
+  KEY idx_ecommerce_order_items_order (order_id),
+  KEY idx_ecommerce_order_items_product (product_id),
+  CONSTRAINT fk_ecommerce_order_items_order
+    FOREIGN KEY (order_id) REFERENCES ecommerce_orders(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ecommerce_order_items_product
+    FOREIGN KEY (product_id) REFERENCES products(id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS product_categories (

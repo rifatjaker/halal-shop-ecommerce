@@ -1,0 +1,11 @@
+DirectoryIndex index.html
+
+RewriteEngine On
+
+# API and private media stay on the backend domain.
+RewriteRule ^(api|media)(/.*)?$ https://soft.a2technologiesbd.com/NagoyaCravings/$1$2 [R=302,L]
+
+# React Router fallback.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.html [L]
