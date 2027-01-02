@@ -29,6 +29,7 @@ require $BASE . '/lib/http.php';
 require $BASE . '/lib/Env.php';
 require $BASE . '/lib/Db.php';
 require $BASE . '/lib/Jwt.php';
+require $BASE . '/lib/OrderEmail.php';
 
 $cfg = require NC_BASE . '/config/config.php';
 send_cors_headers($cfg['cors']);

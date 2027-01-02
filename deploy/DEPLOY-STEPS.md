@@ -89,10 +89,14 @@ deploy/
      এরপর POS Branch Management থেকে অন্য branch-কে main করা যাবে। Online order
      checkout-এ main branch-এর stock কমবে; reject/cancel করলে সেই branch-এই stock
      ফেরত যাবে। Delivered order-এর stock কাটা থাকবে।
+   - Checkout invoice email ও customer tracking link চালু করতে
+     `sql/migration_ecommerce_order_tracking.sql` import করুন (আগে
+     `migration_ecommerce_main_branch_stock.sql` চালানো থাকতে হবে; নতুন DB-তে
+     tracking column `sql/schema.sql`-এই তৈরি হবে)।
    - Restaurant Menu Management-এর জন্য `sql/migration_restaurant.sql` এবং
      `sql/seed_restaurant_menu.sql` import করুন (আগে `schema.sql` import থাকতে হবে)।
      Menu photos আগে থেকেই `deploy/private/NagoyaCravings/uploads/restaurant/`-এ রাখা আছে।
-3. **.env** — আর এডিট লাগবে না: `private/NagoyaCravings/.env`-এ DB pass + JWT_SECRET + PRIVATE_ROOT আগেই বসানো আছে। শুধু server-এ upload করার পর মিলিয়ে নিন:
+3. **.env** — `private/NagoyaCravings/.env`-এ DB pass + JWT_SECRET + PRIVATE_ROOT-এর পাশাপাশি storefront এবং SMTP settings বসান। SMTP password শুধু private `.env`-এ রাখুন:
    ```
    DB_NAME=a2techno_nagoya_cravings
    DB_USER=a2techno_nagoya_cravings
@@ -100,13 +104,22 @@ deploy/
    JWT_SECRET=<generate a unique value on server>
    PRIVATE_ROOT=/home/a2techno/domains/soft.a2technologiesbd.com/private/NagoyaCravings
    CORS_ORIGINS=https://nagoyacravings.com,https://www.nagoyacravings.com,https://soft.a2technologiesbd.com
+   FRONTEND_URL=https://nagoyacravings.com
+   SMTP_HOST=<your SMTP host>
+   SMTP_PORT=587
+   SMTP_USERNAME=<your SMTP username>
+   SMTP_PASSWORD=<your SMTP password>
+   SMTP_ENCRYPTION=tls
+   SMTP_FROM_EMAIL=<verified sender address>
+   SMTP_FROM_NAME="Nagoya Cravings"
    ```
-4. **Upload** (File Manager-এ দুটো ফোল্ডারই পুরোটা drag করুন):
+4. **PHP mail dependency** — `deploy/private/NagoyaCravings/backend/`-এ `composer install --no-dev --optimize-autoloader` চালান এবং তৈরি হওয়া `vendor/` folder-সহ private backend upload করুন। cPanel-এ Composer না থাকলে PHP 8.2+ environment-এ install করে `vendor/` folder upload করুন।
+5. **Upload** (File Manager-এ দুটো ফোল্ডারই পুরোটা drag করুন):
    - `deploy/public_html/NagoyaCravings/` (ফোল্ডারটা) → `public_html/`-এর ভেতরে
    - `deploy/private/NagoyaCravings/` (ফোল্ডারটা) → `domains/soft.a2technologiesbd.com/private/`-এর ভেতরে
    - ⚠️ আগের upload-এর পুরনো ফাইল (পুরনো index.html, assets/, products/, categories/) আগে delete করুন
-5. **PHP version**: cPanel → Select PHP Version → 8.2+; extensions: pdo_mysql, mbstring, openssl, fileinfo (সাধারণত on থাকে)
-6. **Permissions**: private/NagoyaCravings → 750 (uploads + logs → 755)
+6. **PHP version**: cPanel → Select PHP Version → 8.2+; extensions: pdo_mysql, mbstring, openssl, fileinfo (সাধারণত on থাকে)
+7. **Permissions**: private/NagoyaCravings → 750 (uploads + logs → 755)
 
 ## .htaccess — backend-domain POS root redirect
 - `https://soft.a2technologiesbd.com/NagoyaCravings/` খুললে সরাসরি **/NagoyaCravings/pos**-এ redirect হবে — EC ডেমো পেজ কেউ দেখবে না

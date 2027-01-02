@@ -1,6 +1,6 @@
 # ============================================================
 # Nagoya Cravings — Backend
-# PHP 8.2+ · MySQL 8 · JWT (HS256) — no composer dependencies
+# PHP 8.2+ · MySQL 8 · JWT (HS256) · PHPMailer via Composer
 # ============================================================
 
 ## Folder layout
@@ -9,6 +9,7 @@ backend/
 ├── .env.example                ← copy → private/NagoyaCravings/.env (production)
 ├── config/config.php           ← reads everything from .env
 ├── lib/                        Env.php · Db.php · Jwt.php · http.php
+├── composer.json               ← PHPMailer SMTP dependency
 ├── public/                     ← THIS is the web root (public_html)
 │   ├── index.php               front controller (routes)
 │   ├── ecommerce-api.php       ecommerce API routes, isolated from POS routes
@@ -50,7 +51,9 @@ POST /api/ecommerce/auth/register
 POST /api/ecommerce/auth/login   Public {email,password} → verifies password + JWT
 POST /api/ecommerce/newsletter-subscriptions
                                  Public {email} → saves or reactivates an email signup
-POST /api/ecommerce/orders       Public checkout; reserves main-branch stock and stores order + item snapshots
+POST /api/ecommerce/orders       Public checkout; reserves stock, sends HTML invoice email, returns invoice details
+GET  /api/ecommerce/orders/track?token=…
+                                 Public tracking link → latest fulfillment/payment status
 POST /api/pos/auth/login        {staffId,password} → {token, staff, expiresIn}
 GET  /api/pos/auth/me           Bearer → staff info
 POST /api/admin/auth/login      {email,password} → admin_users password_hash + admin JWT
@@ -167,6 +170,13 @@ branch and returns active branch addresses separately. This keeps online
 availability, checkout pricing, and stock reservation aligned to the one
 branch that fulfills online orders.
 Allow the storefront origin in `CORS_ORIGINS` before deploying the API change.
+Order tracking links use random bearer tokens; only their SHA-256 hashes are
+stored in `ecommerce_orders`. Existing databases need
+`../sql/migration_ecommerce_order_tracking.sql` after the main-branch stock
+migration. Configure `FRONTEND_URL` and SMTP settings in the private `.env`.
+Install the PHP mail dependency with `composer install --no-dev` in `backend/`
+before deployment. If SMTP delivery fails, the order is still confirmed and
+the checkout screen tells the customer the invoice email could not be sent.
 
 ## Production deploy (cPanel)
 1. Upload `backend/public/*` → `public_html/`, frontend `dist/*` → `public_html/`

@@ -260,6 +260,7 @@ CREATE TABLE IF NOT EXISTS ecommerce_orders (
   payment_status       ENUM('pending','received') NOT NULL DEFAULT 'pending',
   status               ENUM('pending','confirmed','out_for_delivery','delivered','rejected','cancelled') NOT NULL DEFAULT 'pending',
   stock_deducted       TINYINT(1) NOT NULL DEFAULT 0,
+  tracking_token_hash  CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL UNIQUE,
   subtotal             INT UNSIGNED NOT NULL,
   delivery_fee         INT UNSIGNED NOT NULL,
   total                INT UNSIGNED NOT NULL,

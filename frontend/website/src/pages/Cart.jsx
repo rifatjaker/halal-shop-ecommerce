@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
+import OrderInvoice from '../components/OrderInvoice';
 import ProductImg from '../components/ProductImg';
 import { createEcommerceOrder } from '../lib/ordersApi';
 
@@ -217,17 +218,27 @@ export default function Cart() {
 
       {placed && (
         <div className="modal-backdrop">
-          <div className="modal" style={{ textAlign: 'center' }}>
-            <div className="success-icon">🌙</div>
-            <h2>Order Placed!</h2>
-            <p style={{ color: '#6b7280' }}>JazakAllah khair — your order was saved. Store staff will confirm availability.</p>
-            <div className="success-lines">
-              <div><span>Order ID</span><strong>{placed.orderNo}</strong></div>
-              <div><span>Items</span><strong>{placed.itemCount}</strong></div>
-              <div><span>Total</span><strong>¥{placed.total.toLocaleString()}</strong></div>
-              <div><span>Payment</span><strong>{placed.paymentMethod === 'cod' ? 'Cash on Delivery' : 'PayPay · awaiting confirmation'}</strong></div>
+          <div className="modal invoice-confirmation-modal">
+            <div className="invoice-confirmation-heading">
+              <div className="success-icon">🌙</div>
+              <div>
+                <h2>Order confirmed!</h2>
+                <p>JazakAllah khair — your order was saved. Store staff will confirm availability.</p>
+              </div>
             </div>
-            <button className="btn primary btn-block" onClick={closeAndGo}>
+            <OrderInvoice order={placed} />
+            <div className="invoice-actions no-print">
+              <button className="btn secondary" onClick={() => window.print()}>Print invoice</button>
+              <button className="btn primary" onClick={() => window.print()}>Download / print PDF</button>
+              <a className="btn secondary" href={placed.trackingUrl}>Track order</a>
+            </div>
+            <p className="invoice-print-hint no-print">To save a PDF, choose “Save as PDF” in the print dialog.</p>
+            <p className={`invoice-email-notice no-print ${placed.emailSent ? 'is-sent' : 'is-failed'}`} role="status">
+              {placed.emailSent
+                ? `A copy of your invoice and tracking link was emailed to ${placed.email}.`
+                : `Your order is confirmed, but the invoice email could not be sent. Please save or print this invoice.`}
+            </p>
+            <button className="btn primary btn-block no-print" onClick={closeAndGo}>
               Continue Shopping
             </button>
           </div>

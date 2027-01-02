@@ -33,12 +33,39 @@ export async function createEcommerceOrder(order, token) {
   if (
     typeof payload?.order?.orderNo !== 'string' ||
     !Number.isInteger(payload.order.total) ||
+    typeof payload.order.customerName !== 'string' ||
+    typeof payload.order.email !== 'string' ||
+    typeof payload.order.createdAt !== 'string' ||
+    typeof payload.order.trackingUrl !== 'string' ||
+    typeof payload.order.emailSent !== 'boolean' ||
+    !Array.isArray(payload.order.items) ||
+    payload.order.items.some((item) =>
+      typeof item?.name !== 'string' ||
+      !Number.isInteger(item.qty) ||
+      !Number.isInteger(item.unitPrice) ||
+      !Number.isInteger(item.lineTotal)
+    ) ||
     !Number.isInteger(payload.order.itemCount) ||
     !['cod', 'paypay'].includes(payload.order.paymentMethod) ||
     payload.order.status !== 'pending' ||
     payload.order.paymentStatus !== 'pending'
   ) {
     throw new Error('Order API returned an invalid order');
+  }
+  return payload.order;
+}
+
+export async function fetchOrderTracking(token) {
+  const payload = await request(`/api/ecommerce/orders/track?token=${encodeURIComponent(token)}`);
+  if (
+    typeof payload?.order?.orderNo !== 'string' ||
+    !['pending', 'confirmed', 'out_for_delivery', 'delivered', 'rejected', 'cancelled'].includes(payload.order.status) ||
+    !['cod', 'paypay'].includes(payload.order.paymentMethod) ||
+    !['pending', 'received'].includes(payload.order.paymentStatus) ||
+    typeof payload.order.createdAt !== 'string' ||
+    typeof payload.order.updatedAt !== 'string'
+  ) {
+    throw new Error('Order tracking API returned an invalid response');
   }
   return payload.order;
 }

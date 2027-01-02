@@ -14,6 +14,16 @@ return [
     'app' => [
         'name' => Env::get('APP_NAME', 'Nagoya Cravings'),
         'env'  => Env::get('APP_ENV', 'local'),
+        'frontend_url' => rtrim((string)Env::get('FRONTEND_URL', 'https://nagoyacravings.com'), '/'),
+    ],
+    'mail' => [
+        'smtp_host' => Env::get('SMTP_HOST', ''),
+        'smtp_port' => (int)(Env::get('SMTP_PORT', '587') ?? 587),
+        'smtp_username' => Env::get('SMTP_USERNAME', ''),
+        'smtp_password' => Env::get('SMTP_PASSWORD', ''),
+        'smtp_encryption' => strtolower((string)Env::get('SMTP_ENCRYPTION', 'tls')),
+        'from_email' => Env::get('SMTP_FROM_EMAIL', ''),
+        'from_name' => Env::get('SMTP_FROM_NAME', Env::get('APP_NAME', 'Nagoya Cravings')),
     ],
     'db' => [
         'host'    => Env::get('DB_HOST', '127.0.0.1'),

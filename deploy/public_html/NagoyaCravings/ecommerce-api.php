@@ -170,6 +170,37 @@ if ($method === 'POST' && $path === '/api/ecommerce/newsletter-subscriptions') {
     json_out(200, ['message' => 'Subscription saved']);
 }
 
+if ($method === 'GET' && $path === '/api/ecommerce/orders/track') {
+    $trackingToken = $_GET['token'] ?? '';
+    if (!is_string($trackingToken) || preg_match('/\A[a-f0-9]{64}\z/i', $trackingToken) !== 1) {
+        json_out(404, ['error' => 'not_found', 'message' => 'Order tracking link is invalid']);
+    }
+
+    $orderStmt = Db::pdo()->prepare(
+        'SELECT order_no, status, payment_method, payment_status, rejection_reason,
+                created_at, updated_at, delivered_at
+           FROM ecommerce_orders
+          WHERE tracking_token_hash = ?
+          LIMIT 1'
+    );
+    $orderStmt->execute([hash('sha256', strtolower($trackingToken))]);
+    $order = $orderStmt->fetch();
+    if (!$order) {
+        json_out(404, ['error' => 'not_found', 'message' => 'Order tracking link is invalid']);
+    }
+
+    json_out(200, ['order' => [
+        'orderNo' => $order['order_no'],
+        'status' => $order['status'],
+        'paymentMethod' => $order['payment_method'],
+        'paymentStatus' => $order['payment_status'],
+        'rejectionReason' => $order['rejection_reason'],
+        'createdAt' => $order['created_at'],
+        'updatedAt' => $order['updated_at'],
+        'deliveredAt' => $order['delivered_at'],
+    ]]);
+}
+
 if ($method === 'POST' && $path === '/api/ecommerce/orders') {
     $body = json_body();
     $customerName = trim((string)($body['customerName'] ?? ''));
@@ -358,16 +389,19 @@ if ($method === 'POST' && $path === '/api/ecommerce/orders') {
             : (int)$settings['delivery_fee'];
         $total = $subtotal + $deliveryFee;
         $orderNo = 'NC-' . $now->format('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        $trackingToken = bin2hex(random_bytes(32));
+        $trackingTokenHash = hash('sha256', $trackingToken);
         $orderStmt = $pdo->prepare(
             'INSERT INTO ecommerce_orders
                 (order_no, customer_name, email, phone, postal_code, address,
-                 payment_method, payment_status, status, stock_deducted, subtotal, delivery_fee, total,
+                 payment_method, payment_status, status, stock_deducted, tracking_token_hash,
+                 subtotal, delivery_fee, total,
                  created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, "pending", "pending", 1, ?, ?, ?, ?, ?)'
+             VALUES (?, ?, ?, ?, ?, ?, ?, "pending", "pending", 1, ?, ?, ?, ?, ?, ?)'
         );
         $orderStmt->execute([
             $orderNo, $customerName, $email, $phone, $postalCode, $address,
-            $paymentMethod, $subtotal, $deliveryFee, $total, $timestamp, $timestamp,
+            $paymentMethod, $trackingTokenHash, $subtotal, $deliveryFee, $total, $timestamp, $timestamp,
         ]);
         $orderId = (int)$pdo->lastInsertId();
         $itemStmt = $pdo->prepare(
@@ -403,8 +437,13 @@ if ($method === 'POST' && $path === '/api/ecommerce/orders') {
         json_out(500, ['error' => 'server', 'message' => 'Could not place your order. Please try again.']);
     }
 
-    json_out(201, ['order' => [
+    $order = [
         'orderNo' => $orderNo,
+        'customerName' => $customerName,
+        'email' => $email,
+        'phone' => $phone,
+        'postalCode' => $postalCode,
+        'address' => $address,
         'subtotal' => $subtotal,
         'deliveryFee' => $deliveryFee,
         'total' => $total,
@@ -412,6 +451,31 @@ if ($method === 'POST' && $path === '/api/ecommerce/orders') {
         'paymentStatus' => 'pending',
         'status' => 'pending',
         'itemCount' => array_sum($quantitiesBySlug),
+        'items' => $orderItems,
+        'createdAt' => $timestamp,
+        'trackingUrl' => $cfg['app']['frontend_url'] . '/order-tracking/' . $trackingToken,
+        'appName' => $cfg['app']['name'],
+    ];
+    $emailSent = OrderEmail::sendConfirmation($order, $cfg['mail']);
+
+    json_out(201, ['order' => [
+        'orderNo' => $orderNo,
+        'customerName' => $customerName,
+        'email' => $email,
+        'phone' => $phone,
+        'postalCode' => $postalCode,
+        'address' => $address,
+        'subtotal' => $subtotal,
+        'deliveryFee' => $deliveryFee,
+        'total' => $total,
+        'paymentMethod' => $paymentMethod,
+        'paymentStatus' => 'pending',
+        'status' => 'pending',
+        'itemCount' => array_sum($quantitiesBySlug),
+        'items' => $orderItems,
+        'createdAt' => $timestamp,
+        'trackingUrl' => $order['trackingUrl'],
+        'emailSent' => $emailSent,
     ]]);
 }
 
