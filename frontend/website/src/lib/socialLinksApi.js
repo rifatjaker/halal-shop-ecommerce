@@ -64,6 +64,16 @@ export async function createAdminSocialLink(token, link) {
   return created;
 }
 
+export async function updateAdminSocialLink(token, id, link) {
+  const payload = await request(`/api/admin/social-links/${id}`, {
+    token,
+    method: 'PUT',
+    body: link,
+  });
+  const [updated] = readLinks({ links: [payload?.link] });
+  return updated;
+}
+
 export async function deleteAdminSocialLink(token, id) {
   await request(`/api/admin/social-links/${id}`, { token, method: 'DELETE' });
 }

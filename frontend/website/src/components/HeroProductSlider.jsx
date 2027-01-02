@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import ProductImg from './ProductImg';
 
 export default function HeroProductSlider({ products }) {
-  const featuredProducts = products.filter((product) => product.stock > 0).slice(0, 5);
+  const featuredProducts = products.filter((product) => product.miniSlider).slice(0, 5);
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
 

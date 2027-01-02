@@ -9,6 +9,16 @@ import usePosDocumentTitle from '../usePosDocumentTitle';
 
 const yen = (n) => '¥' + Math.round(n).toLocaleString('ja-JP');
 const STATUSES = ['new', 'preparing', 'ready', 'served', 'checked_out'];
+const createEmptyMenuForm = () => ({
+  name: '',
+  nameJp: '',
+  description: '',
+  price: '',
+  category: '',
+  imageUrl: '',
+  isAvailable: true,
+  sortOrder: '0',
+});
 const matchesMenuFilters = (item, term, categoryFilter) => {
   const category = String(item.category ?? '').trim();
   const matchesCategory = !categoryFilter
@@ -61,8 +71,9 @@ export default function RestaurantDashboard() {
   const [error, setError] = useState('');
   const [toast, setToast] = useState(null);
   const [tableNumber, setTableNumber] = useState('');
-  const [menuForm, setMenuForm] = useState({ name: '', nameJp: '', description: '', price: '', category: '', imageUrl: '', isAvailable: true });
+  const [menuForm, setMenuForm] = useState(createEmptyMenuForm);
   const [editingMenuId, setEditingMenuId] = useState(null);
+  const [menuModalOpen, setMenuModalOpen] = useState(false);
   const [imageUploading, setImageUploading] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [menuDeleteTarget, setMenuDeleteTarget] = useState(null);
@@ -149,6 +160,29 @@ export default function RestaurantDashboard() {
   }, [summaryDetail]);
 
   const showToast = (message, type = 'success') => setToast({ message, type });
+  const closeMenuModal = () => {
+    setMenuModalOpen(false);
+    setEditingMenuId(null);
+    setMenuForm(createEmptyMenuForm());
+  };
+  const openNewMenuModal = () => {
+    setEditingMenuId(null);
+    setMenuForm(createEmptyMenuForm());
+    setMenuModalOpen(true);
+  };
+
+  useEffect(() => {
+    if (!menuModalOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') {
+        setMenuModalOpen(false);
+        setEditingMenuId(null);
+        setMenuForm(createEmptyMenuForm());
+      }
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [menuModalOpen]);
 
   if (!auth) return <Navigate to="/pos/login" replace />;
 
@@ -270,15 +304,19 @@ export default function RestaurantDashboard() {
       showToast('Please enter a valid menu price.', 'error');
       return;
     }
+    const sortOrder = Number(menuForm.sortOrder);
+    if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 2147483647) {
+      showToast('Sort order must be a non-negative whole number.', 'error');
+      return;
+    }
     const ok = await action(editingMenuId ? `/api/restaurant/menu/manage/${editingMenuId}` : '/api/restaurant/menu/manage', {
       method: editingMenuId ? 'PATCH' : 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...menuForm, price: Number(menuForm.price), isAvailable: menuForm.isAvailable ? 1 : 0 }),
+      body: JSON.stringify({ ...menuForm, price: Number(menuForm.price), isAvailable: menuForm.isAvailable ? 1 : 0, sortOrder }),
     }, editingMenuId ? 'Menu item updated successfully.' : 'Menu item added successfully.');
     if (!ok) return;
     setMenuSuccess(editingMenuId ? 'Menu item updated successfully.' : 'Menu item added successfully.');
-    setEditingMenuId(null);
-    setMenuForm({ name: '', nameJp: '', description: '', price: '', category: '', imageUrl: '', isAvailable: true });
+    closeMenuModal();
   };
 
   const confirmDeleteMenu = async () => {
@@ -317,8 +355,9 @@ export default function RestaurantDashboard() {
       category: item.category || '',
       imageUrl: item.image_url || '',
       isAvailable: !!item.is_available,
+      sortOrder: String(item.sort_order ?? 0),
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setMenuModalOpen(true);
   };
 
   const activeOrders = useMemo(() => orders.filter((o) => o.status !== 'checked_out' && o.status !== 'cancelled'), [orders]);
@@ -589,7 +628,7 @@ export default function RestaurantDashboard() {
 
       {error && <div className="mx-4 mt-4 rounded-xl bg-red-500/20 p-3 text-sm font-bold text-red-200">{error}</div>}
       {toast && (
-        <div className={`fixed right-4 top-24 z-[80] flex min-w-72 items-center gap-3 rounded-xl border px-4 py-3 text-sm font-black shadow-2xl ${toast.type === 'error' ? 'border-red-300 bg-red-50 text-red-700' : 'border-emerald-300 bg-emerald-50 text-emerald-700'}`}>
+        <div role={toast.type === 'error' ? 'alert' : 'status'} className={`fixed right-4 top-24 z-[110] flex min-w-72 items-center gap-3 rounded-xl border px-4 py-3 text-sm font-black shadow-2xl ${toast.type === 'error' ? 'border-red-300 bg-red-50 text-red-700' : 'border-emerald-300 bg-emerald-50 text-emerald-700'}`}>
           <span className="text-xl">{toast.type === 'error' ? '⚠️' : '✅'}</span>
           <span>{toast.message}</span>
         </div>
@@ -945,69 +984,81 @@ export default function RestaurantDashboard() {
 
       {tab === 'menu' && manager && (
         <div className="p-4">
-          <div className="mb-4 rounded-2xl border border-orange-300/20 bg-gradient-to-r from-orange-500/20 to-red-500/10 p-4">
-            <div className="text-lg font-black">🍽️ Restaurant Menu Management</div>
-            <div className="text-xs text-orange-100/70">Add, edit and organize dishes shown on table QR menus.</div>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-300/20 bg-gradient-to-r from-orange-500/20 to-red-500/10 p-4">
+            <div>
+              <div className="text-lg font-black">🍽️ Restaurant Menu Management</div>
+              <div className="text-xs text-orange-100/70">Add, edit and organize dishes shown on table QR menus.</div>
+            </div>
+            <button type="button" onClick={openNewMenuModal} className="rounded-xl bg-gradient-to-r from-orange-500 to-red-500 px-4 py-2.5 text-xs font-black text-white shadow-lg shadow-orange-950/20">
+              ＋ Add menu item
+            </button>
           </div>
-          <div className="grid gap-5 lg:grid-cols-[340px_minmax(0,1fr)] 2xl:grid-cols-[380px_minmax(0,1fr)]">
-            <aside className="h-fit rounded-2xl border border-orange-200/20 bg-white p-5 text-slate-900 shadow-2xl lg:sticky lg:top-24">
-              {menuSuccess && (
-                <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
-                  {menuSuccess}
-                </div>
-              )}
-              <div className="mb-4 flex items-center gap-3">
-                <div className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-red-500 text-xl text-white">
-                  {editingMenuId ? '✎' : '＋'}
-                </div>
-                <div>
-                  <div className="text-lg font-black">{editingMenuId ? 'Edit menu item' : 'Add menu item'}</div>
-                  <div className="text-[11px] text-slate-500">{editingMenuId ? 'Update selected dish' : 'Create a new restaurant dish'}</div>
-                </div>
-              </div>
-              <div className="grid gap-3">
-                {[
-                  ['name', 'Name', '🍴', 'text'],
-                  ['nameJp', 'Japanese name', '🇯🇵', 'text'],
-                  ['description', 'Description', '📝', 'text'],
-                  ['price', 'Price', '¥', 'number'],
-                  ['category', 'Category', '🏷️', 'text'],
-                ].map(([key, label, icon, type]) => (
-                  <label key={key} className="text-[11px] font-black text-slate-600">
-                    <span className="mb-1 block">{label}</span>
-                    <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 focus-within:border-orange-400 focus-within:ring-2 focus-within:ring-orange-100">
-                      <span className="text-base">{icon}</span>
-                      {key === 'description'
-                        ? <textarea value={menuForm[key]} onChange={(e) => setMenuForm({ ...menuForm, [key]: e.target.value })} rows={3} className="w-full resize-none bg-transparent py-2 outline-none" />
-                        : <input type={type} value={menuForm[key]} onChange={(e) => setMenuForm({ ...menuForm, [key]: e.target.value })} className="w-full bg-transparent py-2.5 outline-none" />}
-                    </div>
-                  </label>
-                ))}
-                <label className="block rounded-xl border border-dashed border-orange-300 bg-orange-50 p-3 text-[11px] font-black text-slate-600">
-                  <span className="mb-2 flex items-center gap-2 text-sm">🖼️ Menu item image</span>
-                  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(e) => uploadMenuImage(e.target.files?.[0])}
-                    className="block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-orange-500 file:px-3 file:py-2 file:text-xs file:font-black file:text-white" />
-                  {imageUploading && <div className="mt-2 text-orange-700">Uploading image...</div>}
-                  {menuForm.imageUrl && (
-                    <img src={apiUrl(menuForm.imageUrl)} alt="Menu preview" className="mt-3 h-32 w-full rounded-lg object-cover" />
-                  )}
-                </label>
-                <label className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs font-black text-emerald-800">
-                  <input type="checkbox" checked={menuForm.isAvailable} onChange={(e) => setMenuForm({ ...menuForm, isAvailable: e.target.checked })} className="h-4 w-4 accent-emerald-600" />
-                  Available on QR menu
-                </label>
-                <button onClick={createMenu} className="rounded-xl bg-gradient-to-r from-orange-500 to-red-500 px-4 py-3 text-sm font-black text-white shadow-lg shadow-orange-200">
-                  {editingMenuId ? '💾 Save changes' : '＋ Add menu item'}
-                </button>
-                {editingMenuId && (
-                  <button onClick={() => { setEditingMenuId(null); setMenuForm({ name: '', nameJp: '', description: '', price: '', category: '', imageUrl: '', isAvailable: true }); }} className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-black text-slate-600">
-                    Cancel edit
-                  </button>
-                )}
-              </div>
-            </aside>
+          {menuSuccess && (
+            <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-700">
+              {menuSuccess}
+            </div>
+          )}
 
-            <section className="min-w-0">
+          {menuModalOpen && (
+            <div
+              className="fixed inset-0 z-[80] grid place-items-center overflow-y-auto bg-slate-950/80 p-4 backdrop-blur-sm"
+              onMouseDown={(event) => event.target === event.currentTarget && closeMenuModal()}
+            >
+              <section role="dialog" aria-modal="true" aria-labelledby="menu-modal-title" className="my-4 h-fit max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-orange-200/20 bg-white p-5 text-slate-900 shadow-2xl">
+                <div className="mb-4 flex items-center gap-3">
+                  <div className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-orange-500 to-red-500 text-xl text-white">
+                    {editingMenuId ? '✎' : '＋'}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div id="menu-modal-title" className="text-lg font-black">{editingMenuId ? 'Edit menu item' : 'Add menu item'}</div>
+                    <div className="text-[11px] text-slate-500">{editingMenuId ? 'Update selected dish' : 'Create a new restaurant dish'}</div>
+                  </div>
+                  <button type="button" onClick={closeMenuModal} aria-label="Close menu item editor" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-xl text-slate-500 hover:bg-slate-200">×</button>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {[
+                    ['name', 'Name', '🍴', 'text'],
+                    ['nameJp', 'Japanese name', '🇯🇵', 'text'],
+                    ['description', 'Description', '📝', 'text'],
+                    ['price', 'Price', '¥', 'number'],
+                    ['sortOrder', 'Sort order', '↕️', 'number'],
+                    ['category', 'Category', '🏷️', 'text'],
+                  ].map(([key, label, icon, type]) => (
+                    <label key={key} className="text-[11px] font-black text-slate-600">
+                      <span className="mb-1 block">{label}</span>
+                      <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 focus-within:border-orange-400 focus-within:ring-2 focus-within:ring-orange-100">
+                        <span className="text-base">{icon}</span>
+                        {key === 'description'
+                          ? <textarea value={menuForm[key]} onChange={(e) => setMenuForm({ ...menuForm, [key]: e.target.value })} rows={3} className="w-full resize-none bg-transparent py-2 outline-none" />
+                          : <input type={type} min={key === 'sortOrder' ? 0 : undefined} step={key === 'sortOrder' ? 1 : undefined} value={menuForm[key]} onChange={(e) => setMenuForm({ ...menuForm, [key]: e.target.value })} className="w-full bg-transparent py-2.5 outline-none" />}
+                      </div>
+                    </label>
+                  ))}
+                  <label className="block rounded-xl border border-dashed border-orange-300 bg-orange-50 p-3 text-[11px] font-black text-slate-600 sm:col-span-2">
+                    <span className="mb-2 flex items-center gap-2 text-sm">🖼️ Menu item image</span>
+                    <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={(e) => uploadMenuImage(e.target.files?.[0])}
+                      className="block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border-0 file:bg-orange-500 file:px-3 file:py-2 file:text-xs file:font-black file:text-white" />
+                    {imageUploading && <div className="mt-2 text-orange-700">Uploading image...</div>}
+                    {menuForm.imageUrl && (
+                      <img src={apiUrl(menuForm.imageUrl)} alt="Menu preview" className="mt-3 h-32 w-full rounded-lg bg-white object-contain" />
+                    )}
+                  </label>
+                  <label className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-xs font-black text-emerald-800 sm:col-span-2">
+                    <input type="checkbox" checked={menuForm.isAvailable} onChange={(e) => setMenuForm({ ...menuForm, isAvailable: e.target.checked })} className="h-4 w-4 accent-emerald-600" />
+                    Available on QR menu
+                  </label>
+                  <button type="button" onClick={createMenu} className="rounded-xl bg-gradient-to-r from-orange-500 to-red-500 px-4 py-3 text-sm font-black text-white shadow-lg shadow-orange-200">
+                    {editingMenuId ? '💾 Save changes' : '＋ Add menu item'}
+                  </button>
+                  <button type="button" onClick={closeMenuModal} className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-black text-slate-600">
+                    Cancel
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
+
+          <section className="min-w-0">
               <div className="mb-4 rounded-2xl border border-white/10 bg-slate-900/70 p-4 shadow-lg">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
@@ -1065,7 +1116,7 @@ export default function RestaurantDashboard() {
                 </div>
               </div>
 
-              <div className="grid gap-3 2xl:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {filteredMenu.map((item) => (
                   <article key={item.id} className={`flex h-full min-w-0 flex-col rounded-2xl border p-4 text-slate-900 shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg ${editingMenuId === item.id ? 'border-orange-400 bg-orange-50 ring-2 ring-orange-200' : 'border-slate-200 bg-white'}`}>
                     <div className="flex min-w-0 gap-3 sm:gap-4">
@@ -1117,8 +1168,7 @@ export default function RestaurantDashboard() {
                   </div>
                 )}
               </div>
-            </section>
-          </div>
+          </section>
         </div>
       )}
       {summaryDetail && (

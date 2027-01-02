@@ -505,7 +505,7 @@ if ($method === 'GET' && $path === '/api/catalog') {
 
     $productQuery = $pdo->prepare(
         'SELECT p.id, p.branch_id, p.slug, p.name, p.name_jp, p.price, p.old_price, p.image,
-                p.stock, p.rating, p.is_new, p.is_popular, p.is_ramadan,
+                p.stock, p.rating, p.is_new, p.is_popular, p.is_ramadan, p.is_mini_slider,
                 p.sub_category, p.brand, p.weight, c.slug AS category,
                 c.emoji AS category_emoji, b.name AS branch_name,
                 b.address AS branch_address, b.phone AS branch_phone
@@ -540,6 +540,7 @@ if ($method === 'GET' && $path === '/api/catalog') {
                 'reviews' => 0,
                 'isNew' => (bool)$row['is_new'],
                 'ramadan' => (bool)$row['is_ramadan'],
+                'miniSlider' => (bool)$row['is_mini_slider'],
                 'stock' => 0,
                 'popular' => (bool)$row['is_popular'],
                 'image' => $row['image'],
@@ -550,6 +551,7 @@ if ($method === 'GET' && $path === '/api/catalog') {
             $productsBySlug[$slug]['isNew'] = $productsBySlug[$slug]['isNew'] || (bool)$row['is_new'];
             $productsBySlug[$slug]['popular'] = $productsBySlug[$slug]['popular'] || (bool)$row['is_popular'];
             $productsBySlug[$slug]['ramadan'] = $productsBySlug[$slug]['ramadan'] || (bool)$row['is_ramadan'];
+            $productsBySlug[$slug]['miniSlider'] = $productsBySlug[$slug]['miniSlider'] || (bool)$row['is_mini_slider'];
         }
 
         $productsBySlug[$slug]['stock'] += $branchStock;

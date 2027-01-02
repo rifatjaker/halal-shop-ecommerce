@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getAdminAuth, clearAdminAuth } from '../adminAuth';
 import { Navigate } from 'react-router-dom';
 import { absolutePath } from '../lib/paths';
@@ -7,7 +7,9 @@ import {
   createAdminSocialLink,
   deleteAdminSocialLink,
   fetchAdminSocialLinks,
+  updateAdminSocialLink,
 } from '../lib/socialLinksApi';
+import { getSocialPlatformIcon } from '../lib/socialPlatformIcon';
 import {
   fetchAdminDeliverySettings,
   saveAdminDeliverySettings,
@@ -17,6 +19,7 @@ import {
   saveAdminCustomerCareSettings,
 } from '../lib/customerCareApi';
 import { fetchAdminCustomers } from '../lib/customersApi';
+import SocialPlatformIcon from '../components/SocialPlatformIcon';
 import {
   fetchAdminOrderStats,
   fetchAdminOrders,
@@ -98,6 +101,7 @@ export default function AdminHome() {
   const [socialLinks, setSocialLinks] = useState([]);
   const [socialLoading, setSocialLoading] = useState(false);
   const [socialBusy, setSocialBusy] = useState(false);
+  const [socialEditingId, setSocialEditingId] = useState(null);
   const [socialDeletingId, setSocialDeletingId] = useState(null);
   const [socialError, setSocialError] = useState('');
   const [socialLoadError, setSocialLoadError] = useState('');
@@ -109,6 +113,7 @@ export default function AdminHome() {
     url: '',
     sortOrder: '0',
   });
+  const socialFormRef = useRef(null);
   const [deliveryForm, setDeliveryForm] = useState({
     deliveryFee: '',
     freeDeliveryThreshold: '',
@@ -333,12 +338,36 @@ export default function AdminHome() {
   };
 
   const updateSocialField = (event) => {
-    setSocialForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+    const { name, value } = event.target;
+    setSocialForm((current) => ({
+      ...current,
+      [name]: value,
+      ...(name === 'label' ? { icon: getSocialPlatformIcon(value) } : {}),
+    }));
     setSocialError('');
     setSocialNotice('');
   };
 
-  const addSocialLink = async (event) => {
+  const resetSocialForm = () => {
+    setSocialEditingId(null);
+    setSocialForm({ label: '', icon: '🔗', url: '', sortOrder: '0' });
+    setSocialError('');
+  };
+
+  const editSocialLink = (link) => {
+    setSocialEditingId(link.id);
+    setSocialForm({
+      label: link.label,
+      icon: getSocialPlatformIcon(link.label, link.icon),
+      url: link.url,
+      sortOrder: String(link.sortOrder),
+    });
+    setSocialError('');
+    setSocialNotice('');
+    socialFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const saveSocialLink = async (event) => {
     event.preventDefault();
     setSocialError('');
     setSocialNotice('');
@@ -361,19 +390,30 @@ export default function AdminHome() {
 
     setSocialBusy(true);
     try {
-      const link = await createAdminSocialLink(auth.token, {
+      const details = {
         label: socialForm.label.trim(),
-        icon: socialForm.icon.trim(),
+        icon: getSocialPlatformIcon(socialForm.label, socialForm.icon.trim()),
         url: parsedUrl.href,
         sortOrder,
-      });
-      setSocialLinks((current) =>
-        [...current, link].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
-      );
-      setSocialForm({ label: '', icon: '🔗', url: '', sortOrder: '0' });
-      setSocialNotice('Social link added to the website footer.');
+      };
+      if (socialEditingId === null) {
+        const link = await createAdminSocialLink(auth.token, details);
+        setSocialLinks((current) =>
+          [...current, link].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+        );
+        resetSocialForm();
+        setSocialNotice('Social link added to the website footer.');
+      } else {
+        const link = await updateAdminSocialLink(auth.token, socialEditingId, details);
+        setSocialLinks((current) =>
+          current.map((item) => item.id === link.id ? link : item)
+            .sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id)
+        );
+        resetSocialForm();
+        setSocialNotice('Social link updated in the website footer.');
+      }
     } catch (error) {
-      setSocialError(error instanceof Error ? error.message : 'Could not add social link.');
+      setSocialError(error instanceof Error ? error.message : 'Could not save social link.');
     } finally {
       setSocialBusy(false);
     }
@@ -387,6 +427,7 @@ export default function AdminHome() {
     try {
       await deleteAdminSocialLink(auth.token, link.id);
       setSocialLinks((current) => current.filter((item) => item.id !== link.id));
+      if (socialEditingId === link.id) resetSocialForm();
       setSocialNotice('Social link removed from the website footer.');
     } catch (error) {
       setSocialError(error instanceof Error ? error.message : 'Could not remove social link.');
@@ -1406,11 +1447,11 @@ export default function AdminHome() {
               <div className="space-y-5">
                 <div>
                   <h1 className="text-2xl font-black text-slate-800">Footer Social Links</h1>
-                  <p className="mt-1 text-sm text-slate-500">Add or remove the social links shown in the public website footer.</p>
+                  <p className="mt-1 text-sm text-slate-500">Add, edit, or remove the social links shown in the public website footer.</p>
                 </div>
 
-                <form className="rounded-2xl bg-white p-5 shadow-soft sm:p-6" onSubmit={addSocialLink}>
-                  <h2 className="mb-4 text-base font-black text-slate-800">Add a social link</h2>
+                <form ref={socialFormRef} id="social-link-form" className="rounded-2xl bg-white p-5 shadow-soft sm:p-6" onSubmit={saveSocialLink}>
+                  <h2 className="mb-4 text-base font-black text-slate-800">{socialEditingId === null ? 'Add a social link' : 'Edit social link'}</h2>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="block">
                       <span className="text-xs font-bold text-slate-600">Platform name</span>
@@ -1425,16 +1466,17 @@ export default function AdminHome() {
                       />
                     </label>
                     <label className="block">
-                      <span className="text-xs font-bold text-slate-600">Icon (emoji)</span>
-                      <input
-                        name="icon"
-                        value={socialForm.icon}
-                        onChange={updateSocialField}
-                        placeholder="e.g. 📷"
-                        maxLength={8}
-                        required
-                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand-light"
-                      />
+                      <span className="text-xs font-bold text-slate-600">Platform icon (automatic)</span>
+                      <span className="mt-1 flex min-h-10 w-full items-center rounded-lg border border-slate-300 bg-slate-50 px-3">
+                        <SocialPlatformIcon
+                          label={socialForm.label}
+                          fallback={socialForm.icon}
+                          className="h-5 w-5"
+                        />
+                      </span>
+                      <span id="social-icon-hint" className="mt-1 block text-[11px] font-normal text-slate-500">
+                        Brand logo selected automatically from the platform name.
+                      </span>
                     </label>
                     <label className="block sm:col-span-2">
                       <span className="text-xs font-bold text-slate-600">Social profile URL</span>
@@ -1479,8 +1521,18 @@ export default function AdminHome() {
                     disabled={socialBusy}
                     className="mt-4 inline-flex items-center justify-center rounded-xl bg-brand px-5 py-2.5 text-sm font-bold text-white shadow-md transition hover:bg-brand-dark hover:shadow-lg disabled:cursor-wait disabled:opacity-60"
                   >
-                    {socialBusy ? 'Saving…' : 'Add social link'}
+                    {socialBusy ? 'Saving…' : socialEditingId === null ? 'Add social link' : 'Save changes'}
                   </button>
+                  {socialEditingId !== null && (
+                    <button
+                      type="button"
+                      onClick={resetSocialForm}
+                      disabled={socialBusy}
+                      className="ml-2 mt-4 inline-flex items-center justify-center rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-bold text-slate-600 transition hover:bg-slate-50 disabled:opacity-60"
+                    >
+                      Cancel
+                    </button>
+                  )}
                 </form>
 
                 <section className="rounded-2xl bg-white p-5 shadow-soft sm:p-6" aria-labelledby="saved-social-links">
@@ -1510,7 +1562,11 @@ export default function AdminHome() {
                       {socialLinks.map((link) => (
                         <div key={link.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
                           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-light text-xl" aria-hidden="true">
-                            {link.icon}
+                            <SocialPlatformIcon
+                              label={link.label}
+                              fallback={link.icon}
+                              className="h-5 w-5"
+                            />
                           </span>
                           <div className="min-w-0 flex-1">
                             <strong className="block text-sm text-slate-800">{link.label}</strong>
@@ -1525,8 +1581,17 @@ export default function AdminHome() {
                           </div>
                           <button
                             type="button"
+                            onClick={() => editSocialLink(link)}
+                            disabled={socialBusy || socialDeletingId === link.id}
+                            aria-label={`Edit ${link.label} link`}
+                            className="rounded-lg border border-brand/30 px-3 py-2 text-xs font-bold text-brand-dark transition hover:bg-brand-light disabled:opacity-50"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => removeSocialLink(link)}
-                            disabled={socialDeletingId === link.id}
+                            disabled={socialBusy || socialDeletingId === link.id}
                             aria-label={`Remove ${link.label} link`}
                             className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
                           >

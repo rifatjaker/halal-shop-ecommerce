@@ -6,6 +6,7 @@ import { fetchSocialLinks } from '../lib/socialLinksApi';
 import { fetchCustomerCareSettings } from '../lib/customerCareApi';
 import { subscribeToNewsletter } from '../lib/newsletterApi';
 import BrandLogo from './BrandLogo';
+import SocialPlatformIcon from './SocialPlatformIcon';
 
 export function TopBanner() {
   const { deliverySettings } = useStore();
@@ -138,7 +139,7 @@ export function Footer() {
                     title={link.label}
                     aria-label={link.label}
                   >
-                    <span aria-hidden="true">{link.icon}</span>
+                    <SocialPlatformIcon label={link.label} fallback={link.icon} className="h-5 w-5" dark />
                   </a>
                 ))}
               </div>

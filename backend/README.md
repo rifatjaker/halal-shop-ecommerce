@@ -59,6 +59,8 @@ POST /api/admin/auth/change-password
                                  → verifies current password; stores a new hash (12-72 bytes)
 GET  /api/admin/social-links     Bearer admin → saved footer social links
 POST /api/admin/social-links    Bearer admin + {label,icon,url,sortOrder} → creates a footer link
+PUT/PATCH /api/admin/social-links/{id}
+                                 Bearer admin + {label,icon,url,sortOrder} → updates a footer link
 DELETE /api/admin/social-links/{id}
                                  Bearer admin → removes the footer link
 GET  /api/admin/delivery-settings

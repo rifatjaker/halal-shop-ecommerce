@@ -339,6 +339,30 @@ if ($path === '/api/admin/social-links' && $method === 'POST') {
 }
 
 if (
+    in_array($method, ['PUT', 'PATCH'], true) &&
+    preg_match('#^/api/admin/social-links/([1-9][0-9]*)$#', $path, $socialMatch)
+) {
+    require_ec_admin_claims($cfg);
+    $id = (int)$socialMatch[1];
+    $link = validated_social_link_input(json_body());
+    $stmt = Db::pdo()->prepare(
+        'UPDATE ecommerce_social_links
+            SET label = ?, icon = ?, url = ?, sort_order = ?
+          WHERE id = ?'
+    );
+    $stmt->execute([$link['label'], $link['icon'], $link['url'], $link['sortOrder'], $id]);
+    if ($stmt->rowCount() !== 1) {
+        $exists = Db::pdo()->prepare('SELECT 1 FROM ecommerce_social_links WHERE id = ?');
+        $exists->execute([$id]);
+        if (!$exists->fetchColumn()) {
+            json_out(404, ['error' => 'not_found', 'message' => 'Social link not found']);
+        }
+    }
+    $link['id'] = $id;
+    json_out(200, ['link' => $link]);
+}
+
+if (
     $method === 'DELETE' &&
     preg_match('#^/api/admin/social-links/([1-9][0-9]*)$#', $path, $socialMatch)
 ) {
@@ -1457,7 +1481,7 @@ if ($method === 'GET' && $path === '/api/pos/admin/products') {
 
     $sql = 'SELECT p.id, p.slug, p.name, p.name_jp, p.category_id, p.sub_category, p.brand,
                    p.weight, p.price, p.price_excl, p.tax_percent, p.old_price, p.image, p.barcode, p.stock, p.rating,
-                   p.is_new, p.is_popular, p.is_ramadan, p.is_active,
+                   p.is_new, p.is_popular, p.is_ramadan, p.is_mini_slider, p.is_active,
                    c.slug AS category, c.name AS category_name
               FROM products p
          LEFT JOIN product_categories c ON c.id = p.category_id
@@ -1596,7 +1620,7 @@ function product_payload(array $b, bool $creating, int $branchId = 0): array
         }
     }
 
-    foreach (['is_new', 'is_popular', 'is_ramadan', 'is_active'] as $k) {
+    foreach (['is_new', 'is_popular', 'is_ramadan', 'is_mini_slider', 'is_active'] as $k) {
         if (array_key_exists($k, $b)) $f[$k] = !empty($b[$k]) ? 1 : 0;
     }
 
@@ -2952,6 +2976,10 @@ if ($method === 'POST' && $path === '/api/restaurant/menu/manage') {
     $name = trim((string)($b['name'] ?? ''));
     $price = (float)($b['price'] ?? 0);
     if ($name === '' || $price < 0) json_out(422, ['error' => 'validation', 'message' => 'Name and valid price required']);
+    $sortOrder = filter_var($b['sortOrder'] ?? 0, FILTER_VALIDATE_INT);
+    if ($sortOrder === false || $sortOrder < 0 || $sortOrder > 2147483647) {
+        json_out(422, ['error' => 'validation', 'message' => 'Sort order must be a non-negative whole number']);
+    }
     $stmt = Db::pdo()->prepare(
         'INSERT INTO restaurant_menu_items
          (branch_id,name,name_jp,description,price,image_url,category,is_available,sort_order)
@@ -2962,7 +2990,7 @@ if ($method === 'POST' && $path === '/api/restaurant/menu/manage') {
         trim((string)($b['description'] ?? '')) ?: null,$price,
         trim((string)($b['imageUrl'] ?? '')) ?: null,
         trim((string)($b['category'] ?? '')) ?: null,
-        (int)($b['isAvailable'] ?? 1),(int)($b['sortOrder'] ?? 0),
+        (int)($b['isAvailable'] ?? 1),$sortOrder,
     ]);
     json_out(201, ['id' => (int)Db::pdo()->lastInsertId()]);
 }
@@ -2974,9 +3002,16 @@ if ($method === 'PATCH' && preg_match('#^/api/restaurant/menu/manage/([0-9]+)$#'
     $name = trim((string)($b['name'] ?? ''));
     $price = (float)($b['price'] ?? -1);
     if ($name === '' || $price < 0) json_out(422, ['error' => 'validation', 'message' => 'Name and valid price required']);
+    $sortOrder = null;
+    if (array_key_exists('sortOrder', $b)) {
+        $sortOrder = filter_var($b['sortOrder'], FILTER_VALIDATE_INT);
+        if ($sortOrder === false || $sortOrder < 0 || $sortOrder > 2147483647) {
+            json_out(422, ['error' => 'validation', 'message' => 'Sort order must be a non-negative whole number']);
+        }
+    }
     $stmt = Db::pdo()->prepare(
         'UPDATE restaurant_menu_items SET name=?,name_jp=?,description=?,price=?,
-         image_url=?,category=?,is_available=?,sort_order=? WHERE id=? AND branch_id=?'
+         image_url=?,category=?,is_available=?,sort_order=COALESCE(?,sort_order) WHERE id=? AND branch_id=?'
     );
     $stmt->execute([
         $name,
@@ -2986,7 +3021,7 @@ if ($method === 'PATCH' && preg_match('#^/api/restaurant/menu/manage/([0-9]+)$#'
         trim((string)($b['imageUrl'] ?? '')) ?: null,
         trim((string)($b['category'] ?? '')) ?: null,
         (int)($b['isAvailable'] ?? 1),
-        (int)($b['sortOrder'] ?? 0),
+        $sortOrder,
         (int)$mm[1],
         $branchId,
     ]);

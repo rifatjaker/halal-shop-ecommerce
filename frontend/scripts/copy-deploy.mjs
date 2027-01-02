@@ -28,6 +28,9 @@ RewriteEngine On
 # API and private media stay on the backend domain.
 RewriteRule ^(api|media)(/.*)?$ https://soft.a2technologiesbd.com/NagoyaCravings/$1$2 [R=302,L]
 
+# Open the POS login on the backend domain.
+RewriteRule ^pos/?$ https://soft.a2technologiesbd.com/NagoyaCravings/pos/login [R=302,L]
+
 # React Router fallback.
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d

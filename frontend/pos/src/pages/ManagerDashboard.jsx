@@ -425,6 +425,7 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
     is_new: !!initial?.is_new,
     is_popular: !!initial?.is_popular,
     is_ramadan: !!initial?.is_ramadan,
+    is_mini_slider: !!initial?.is_mini_slider,
     is_active: initial?.id ? !!initial?.is_active : true,
   });
   const [err, setErr] = useState(null);
@@ -495,6 +496,7 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
       is_new: f.is_new,
       is_popular: f.is_popular,
       is_ramadan: f.is_ramadan,
+      is_mini_slider: f.is_mini_slider,
       is_active: f.is_active,
     };
     try {
@@ -690,6 +692,7 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
               ['is_new', '🆕 New'],
               ['is_popular', '⭐ Popular'],
               ['is_ramadan', '🌙 Ramadan'],
+              ['is_mini_slider', '🖼️ Website mini slider'],
               ['is_active', 'Active (visible on EC + POS)'],
             ].map(([k, label]) => (
               <label key={k} className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-600">
@@ -698,6 +701,9 @@ function ProductForm({ initial, categories, onClose, onSaved }) {
               </label>
             ))}
           </div>
+          <p className="sm:col-span-3 -mt-2 text-[10px] font-bold text-black">
+            The website mini slider shows only the first 5 active products with this checkbox enabled.
+          </p>
         </div>
 
         <div className="mt-5 flex justify-end gap-2">
